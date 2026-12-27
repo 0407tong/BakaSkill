@@ -8,7 +8,6 @@ import {
   WifiOff,
 } from "lucide-react";
 
-import assistant from "@/assets/skill-assistant.svg";
 import { cn } from "@/lib/cn";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { useConfig, usePing, useSkillsScan } from "@/lib/queries";
@@ -104,9 +103,6 @@ export function Sidebar() {
 
         {!collapsed && <LibrarySummary />}
       </nav>
-      {!collapsed && (
-        <img src={assistant} alt="" className="mx-auto mb-3 w-[90%] shrink-0" />
-      )}
 
       <BackendStatus collapsed={collapsed} />
     </aside>

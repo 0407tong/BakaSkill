@@ -408,7 +408,8 @@ function AgentsStep({
   const { data: detections, isPending } = useAgentsDetect();
   const createDir = useCreateAgentSkillDir();
 
-  const detected = detections?.filter((d) => d.status === "detected") ?? [];
+  const detected =
+    detections?.filter((d) => d.enabled && d.status === "detected") ?? [];
 
   return (
     <div className="space-y-4">
@@ -426,16 +427,18 @@ function AgentsStep({
 
       {detections ? (
         <ul className="max-h-72 space-y-2 overflow-y-auto">
-          {detections.map((detection) => (
-            <AgentRow
-              key={detection.id}
-              detection={detection}
-              creating={
-                createDir.isPending && createDir.variables === detection.id
-              }
-              onCreate={() => createDir.mutate(detection.id)}
-            />
-          ))}
+          {detections
+            .filter((d) => d.enabled)
+            .map((detection) => (
+              <AgentRow
+                key={detection.id}
+                detection={detection}
+                creating={
+                  createDir.isPending && createDir.variables === detection.id
+                }
+                onCreate={() => createDir.mutate(detection.id)}
+              />
+            ))}
         </ul>
       ) : null}
 
@@ -581,12 +584,17 @@ function EnableStep({
 
   const inLibrary: SkillSummary[] =
     scan?.skills.filter((s) => s.inCentralLibrary) ?? [];
-  const readyAgents = scan?.agents.filter((a) => a.status === "detected") ?? [];
+  const readyAgents =
+    scan?.agents.filter((a) => a.enabled && a.status === "detected") ?? [];
   const blockedAgents =
-    scan?.agents.filter((a) => a.status === "installedNoSkillDir") ?? [];
+    scan?.agents.filter(
+      (a) => a.enabled && a.status === "installedNoSkillDir",
+    ) ?? [];
 
   // 默认全选"能接的" Agent。这是可见的勾选，不是静默决定。
-  const agents = selectedAgents ?? readyAgents.map((a) => a.id);
+  const agents = readyAgents
+    .filter((a) => !selectedAgents || selectedAgents.includes(a.id))
+    .map((a) => a.id);
   const skill = selectedSkill ?? inLibrary[0]?.dirName ?? null;
 
   const toggleAgent = (id: string) => {
@@ -608,6 +616,10 @@ function EnableStep({
       const problems = results
         .filter((r) => r.action === "failed" || r.action === "skipped")
         .map((r) => `${r.agentId}：${r.message ?? r.errorKind ?? r.action}`);
+      if (!results.length) {
+        setFailed(["未找到可接入的 Agent，请返回上一步确认目录。"]);
+        return;
+      }
       if (problems.length > 0) {
         setFailed(problems);
         return;
@@ -741,7 +753,7 @@ function EnableStep({
           上一步
         </Button>
         <div className="flex gap-2">
-          {inLibrary.length === 0 ? (
+          {inLibrary.length === 0 || !readyAgents.length ? (
             <Button variant="ghost" onClick={onDone}>
               稍后再说
             </Button>

@@ -53,7 +53,9 @@ export function AgentTargetDialog({
   );
 
   const [selected, setSelected] = useState<string[] | null>(null);
-  const current = selected ?? defaultIds;
+  const current = (selected ?? defaultIds).filter((id) =>
+    agents.some((a) => a.id === id),
+  );
 
   const toggle = (id: string) => {
     setSelected(
@@ -68,6 +70,7 @@ export function AgentTargetDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
+        if (busy) return;
         if (!next) setSelected(null);
         onOpenChange(next);
       }}
@@ -83,6 +86,7 @@ export function AgentTargetDialog({
             <span>选择目标 Agent</span>
             <button
               type="button"
+              disabled={busy}
               className="text-accent hover:underline"
               onClick={() =>
                 setSelected(allSelected ? [] : agents.map((a) => a.id))
@@ -101,6 +105,7 @@ export function AgentTargetDialog({
                   <button
                     type="button"
                     disabled={busy}
+                    aria-pressed={checked}
                     onClick={() => toggle(agent.id)}
                     className={cn(
                       "flex w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors",

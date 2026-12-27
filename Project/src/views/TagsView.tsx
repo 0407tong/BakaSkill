@@ -12,6 +12,7 @@ import {
   useTagStats,
 } from "@/lib/queries";
 import { cn } from "@/lib/cn";
+import { tagQuery } from "@/lib/skillFilter";
 import { useSkillStore } from "@/store/skillStore";
 import { useViewStore } from "@/store/viewStore";
 import type { TagCount } from "@/types/ipc";
@@ -46,6 +47,8 @@ export function TagsView() {
   const applyTags = useApplyTags();
 
   const setSearch = useSkillStore((s) => s.setSearch);
+  const reset = useSkillStore((s) => s.reset);
+  const setSelectedAgentId = useViewStore((s) => s.setSelectedAgentId);
   const setActiveView = useViewStore((s) => s.setActiveView);
 
   const [selected, setSelected] = useState<string[]>([]);
@@ -118,7 +121,9 @@ export function TagsView() {
 
   /** 在「我的 Skills」里以这组标签作为筛选条件打开 */
   const openInSkills = () => {
-    setSearch(selected.map((t) => `tag:${t}`).join(" "));
+    reset();
+    setSelectedAgentId(null);
+    setSearch(tagQuery(selected));
     setActiveView("skills");
   };
 

@@ -217,11 +217,14 @@ fn path_entry_exists(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()
 }
 
-/// 比较两个路径是否指向同一位置，忽略 Windows 的大小写差异与 8.3 短名。
-fn paths_equal(a: &Path, b: &Path) -> bool {
-    let na = dunce::simplified(a).to_string_lossy().to_lowercase();
-    let nb = dunce::simplified(b).to_string_lossy().to_lowercase();
-    na.trim_end_matches(['\\', '/']) == nb.trim_end_matches(['\\', '/'])
+/// 逐段比较 Windows 路径，接受混用的路径分隔符。断链也可比较，无需访问目标。
+pub(crate) fn paths_equal(a: &Path, b: &Path) -> bool {
+    let a = dunce::simplified(a);
+    let b = dunce::simplified(b);
+    match (a.to_str(), b.to_str()) {
+        (Some(a), Some(b)) => Path::new(&a.to_lowercase()) == Path::new(&b.to_lowercase()),
+        _ => a == b,
+    }
 }
 
 fn display(path: &Path) -> String {

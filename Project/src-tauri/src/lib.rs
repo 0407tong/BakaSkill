@@ -96,6 +96,7 @@ pub fn run() {
             skill_cmd::skill_write,
             links_cmd::link_matrix,
             links_cmd::link_set_enabled,
+            links_cmd::link_set_enabled_batch,
             links_cmd::skill_adopt,
             links_cmd::library_relocate,
             git::git_status,

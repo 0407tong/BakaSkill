@@ -76,14 +76,28 @@ export function parseQuery(raw: string): ParsedQuery {
   return result;
 }
 
+/** 从标签页生成可直接粘贴回搜索栏的筛选条件。 */
+export function tagQuery(tags: readonly string[]): string {
+  return tags
+    .map((tag) => "tag:" + (/[\s"\\]/.test(tag) ? JSON.stringify(tag) : tag))
+    .join(" ");
+}
+
 /** 按空白切分，但双引号内的空白不算分隔符 */
 function tokenize(raw: string): string[] {
   const tokens: string[] = [];
   let current = "";
   let quoted = false;
+  let escaped = false;
 
   for (const char of raw.trim()) {
-    if (char === '"') {
+    if (escaped) {
+      current += char;
+      escaped = false;
+    } else if (quoted && char === "\\") {
+      current += char;
+      escaped = true;
+    } else if (char === '"') {
       quoted = !quoted;
       current += char;
     } else if (!quoted && /\s/.test(char)) {
@@ -101,7 +115,11 @@ function tokenize(raw: string): string[] {
 function unquote(value: string): string {
   const trimmed = value.trim();
   if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
-    return trimmed.slice(1, -1).trim();
+    try {
+      return (JSON.parse(trimmed) as string).trim();
+    } catch {
+      return trimmed.slice(1, -1).trim();
+    }
   }
   return trimmed;
 }
@@ -137,6 +155,7 @@ export interface FilterOptions {
 
 export interface FilterResult {
   skills: SkillSummary[];
+  categoryCounts: Record<SourceFilter, number>;
   /** 本次结果中每个 Skill 的正文片段（只有全文命中才有） */
   snippets: ReadonlyMap<string, string>;
   parsed: ParsedQuery;
@@ -172,9 +191,6 @@ export function applyFilters(
       // 指定 Agent 视角下，不在中央库且不在该 Agent 目录里的 Skill 不展示
       if (!skill.instances.some((i) => i.agentId === agentId)) return false;
     }
-    if (!matchesCategory(skill, options.sourceFilter, agentId, agentStates)) {
-      return false;
-    }
     if (!hasQuery) return true;
 
     if (!matchesTags(skill, parsed.tags)) return false;
@@ -199,7 +215,42 @@ export function applyFilters(
     return matchesLocally(skill, parsed.keywords);
   });
 
-  const sorted = [...filtered];
+  // 先匹配当前搜索和 Agent，再依据同一组判定统计并筛选。
+  const categoryCounts: Record<SourceFilter, number> = {
+    all: filtered.length,
+    enabled: 0,
+    disabled: 0,
+    unmanaged: 0,
+    abnormal: 0,
+  };
+  const sorted = filtered.filter((skill) => {
+    const state = agentId ? agentStates?.get(skill.id) : undefined;
+    const unmanaged = !skill.inCentralLibrary;
+    const enabled = agentId ? state === "valid" : skill.managedCount > 0;
+    const disabled = !unmanaged && (agentId ? state === "absent" : !enabled);
+    const abnormal =
+      agentId && !unmanaged
+        ? state === "dangling" ||
+          state === "conflict" ||
+          state === "foreignLink" ||
+          state === "foreignSymlink"
+        : skill.instances.some(
+            (i) =>
+              (!agentId || i.agentId === agentId) &&
+              (i.kind === "dangling" ||
+                i.kind === "externalDuplicate" ||
+                (i.kind === "foreignLink" && !unmanaged)),
+          );
+
+    if (enabled) categoryCounts.enabled++;
+    if (disabled) categoryCounts.disabled++;
+    if (unmanaged) categoryCounts.unmanaged++;
+    if (abnormal) categoryCounts.abnormal++;
+    return (
+      options.sourceFilter === "all" ||
+      { enabled, disabled, unmanaged, abnormal }[options.sourceFilter]
+    );
+  });
   switch (options.sort) {
     case "updated":
       // 无时间戳的排在最后，而不是被当成 0 排到最前
@@ -217,7 +268,7 @@ export function applyFilters(
       break;
   }
 
-  return { skills: sorted, snippets, parsed };
+  return { skills: sorted, snippets, parsed, categoryCounts };
 }
 
 /** 本地子串匹配：名称、描述、id、标签 */
@@ -283,45 +334,4 @@ export function isPureSystemSkill(skill: SkillSummary): boolean {
   return (
     skill.instances.length > 0 && skill.instances.every((i) => i.isSystemGroup)
   );
-}
-
-function matchesCategory(
-  skill: SkillSummary,
-  filter: SourceFilter,
-  agentId: string | null,
-  agentStates: ReadonlyMap<string, LinkState> | null,
-): boolean {
-  if (filter === "all") return true;
-
-  if (agentId) {
-    const state = agentStates?.get(skill.id);
-    switch (filter) {
-      case "enabled":
-        return state === "valid";
-      case "disabled":
-        return skill.inCentralLibrary && (state === "absent" || !state);
-      case "unmanaged":
-        return (
-          !skill.inCentralLibrary &&
-          skill.instances.some((i) => i.agentId === agentId)
-        );
-      case "abnormal":
-        return state === "dangling" || state === "conflict";
-    }
-  }
-
-  switch (filter) {
-    case "enabled":
-      return skill.managedCount > 0;
-    case "disabled":
-      return skill.inCentralLibrary && skill.managedCount === 0;
-    case "unmanaged":
-      return !skill.inCentralLibrary;
-    case "abnormal":
-      return skill.instances.some(
-        (i) => i.kind === "dangling" || i.kind === "externalDuplicate",
-      );
-    default:
-      return true;
-  }
 }

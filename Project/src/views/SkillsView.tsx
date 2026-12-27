@@ -127,7 +127,7 @@ export function SkillsView() {
     const map = new Map<string, number>();
     for (const row of matrix.data?.rows ?? []) {
       for (const cell of row.cells) {
-        if (cell.state === "valid") {
+        if (row.inCentralLibrary && cell.state === "valid") {
           map.set(cell.agentId, (map.get(cell.agentId) ?? 0) + 1);
         }
       }
@@ -151,55 +151,21 @@ export function SkillsView() {
     return map;
   }, [activeAgentId, matrix.data]);
 
-  // 统计当前视角下各分类数量（用于简洁分类条）
-  const categoryCounts = useMemo(() => {
-    const all = (scan.data?.skills ?? []).filter((skill) => {
-      if (!showSystemSkills && isPureSystemSkill(skill)) return false;
-      if (activeAgentId && !skill.inCentralLibrary) {
-        return skill.instances.some((i) => i.agentId === activeAgentId);
-      }
-      return true;
-    });
-
-    let enabled = 0;
-    let disabled = 0;
-    let unmanaged = 0;
-    let abnormal = 0;
-
-    for (const skill of all) {
-      if (activeAgentId) {
-        const st = agentStates?.get(skill.id);
-        if (st === "valid") enabled += 1;
-        else if (st === "dangling" || st === "conflict") abnormal += 1;
-        else if (!skill.inCentralLibrary) unmanaged += 1;
-        else disabled += 1;
-      } else {
-        if (
-          skill.instances.some(
-            (i) => i.kind === "dangling" || i.kind === "externalDuplicate",
-          )
-        ) {
-          abnormal += 1;
-        }
-        if (skill.managedCount > 0) enabled += 1;
-        else if (skill.inCentralLibrary) disabled += 1;
-        if (!skill.inCentralLibrary) unmanaged += 1;
-      }
-    }
-    return { all: all.length, enabled, disabled, unmanaged, abnormal };
-  }, [scan.data, showSystemSkills, activeAgentId, agentStates]);
-
   const parsed = useMemo(() => parseQuery(search), [search]);
   const debouncedKeywords = useDebounced(parsed.keywords, SEARCH_DEBOUNCE_MS);
   const fullTextQuery = useSkillSearch(debouncedKeywords, libraryPath);
 
   const fullText = useMemo(() => {
     const hits = fullTextQuery.data;
-    if (!hits) return null;
+    if (!hits || debouncedKeywords !== parsed.keywords) return null;
     return new Map(hits.map((hit) => [hit.skillId, hit.snippet]));
-  }, [fullTextQuery.data]);
+  }, [fullTextQuery.data, debouncedKeywords, parsed.keywords]);
 
-  const { skills: visible, snippets } = useMemo(
+  const {
+    skills: visible,
+    snippets,
+    categoryCounts,
+  } = useMemo(
     () =>
       applyFilters(scan.data?.skills ?? [], {
         search,
@@ -388,7 +354,7 @@ export function SkillsView() {
             onChange={(e) => selectAgent(e.target.value || null)}
             className="h-9 min-w-0 flex-1 rounded-md border border-border bg-bg-subtle px-2 text-fg"
           >
-            <option value="">全部模型</option>
+            <option value="">全部 Agent</option>
             {installedAgents.map((agent) => (
               <option key={agent.id} value={agent.id}>
                 {agent.displayName} ·{" "}
@@ -416,7 +382,7 @@ export function SkillsView() {
             )}
           >
             <Layers3 className="size-4" />
-            <span>全部模型</span>
+            <span>全部 Agent</span>
           </button>
 
           {installedAgents.map((agent) => {
@@ -459,6 +425,14 @@ export function SkillsView() {
             );
           })}
         </div>
+        {matrix.isError && (
+          <div
+            role="alert"
+            className="mx-4 mb-3 rounded-md bg-warning-subtle p-2 text-xs text-warning"
+          >
+            链接状态读取失败。请点击顶栏的重新扫描按钮。
+          </div>
+        )}
         {/* 若所选 Agent 的技能目录尚未创建，就地给出创建入口 */}
         {activeAgent && activeAgent.status === "installedNoSkillDir" ? (
           <div className="mx-4 mb-3 flex flex-wrap items-center gap-2 rounded-md bg-warning-subtle px-3 py-2 text-xs [overflow-wrap:anywhere]">
@@ -572,7 +546,6 @@ export function SkillsView() {
           </div>
           <BulkActionBar
             visible={visible}
-            allSkills={report.skills}
             activeAgent={activeAgent}
             readyAgents={readyAgents}
           />

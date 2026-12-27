@@ -309,7 +309,7 @@ function CandidateReport({
             当前中央库在{" "}
             <code className="font-mono">{existingLibraryPath}</code>
             。迁移会把数据复制过来，并<strong>重写所有指向旧位置的链接</strong>
-            ；只有在全部链接重写成功后，才会按你的选择决定是否删除旧数据。
+            。只有成功保存新位置后才会按你的选择清理旧技能目录，原位置的恢复区会保留。
           </p>
 
           {confirmingRelocate ? (
@@ -322,7 +322,7 @@ function CandidateReport({
                 {relocating ? (
                   <Loader2 className="size-3.5 animate-spin" />
                 ) : null}
-                迁移并删除旧数据
+                迁移并清理旧技能目录
               </Button>
               <Button
                 size="sm"

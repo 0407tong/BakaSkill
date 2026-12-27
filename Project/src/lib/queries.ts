@@ -1,6 +1,12 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { toast } from "sonner";
 
+import { useSkillStore } from "@/store/skillStore";
 import { call, IpcError } from "@/lib/ipc";
 import type {
   AdoptResult,
@@ -57,6 +63,16 @@ export const queryKeys = {
   tagStats: (path: string | null) => ["tags", "stats", path] as const,
 };
 
+/** 扫描会先重建索引。等它完成，避免矩阵、标签和全文搜索抢先读到旧数据。 */
+export async function refreshLibrary(client: QueryClient) {
+  await client.invalidateQueries({ queryKey: ["scan"] });
+  await Promise.all(
+    ["index", "links", "tags", "library", "skill"].map((key) =>
+      client.invalidateQueries({ queryKey: [key] }),
+    ),
+  );
+}
+
 /** 连通性探针：验证前端 -> Tauri 命令 -> Rust 的整条链路 */
 export function usePing() {
   return useQuery({
@@ -84,13 +100,10 @@ export function useSetConfig() {
     mutationFn: (config: ConfigView) =>
       call<ConfigView>("config_set", { config }),
     onSuccess: (saved) => {
+      useSkillStore.getState().clearSelection();
       queryClient.setQueryData(queryKeys.config, saved);
-      // 中央库路径或 Agent 目录可能变了，相关查询需要重新取数
-      void queryClient.invalidateQueries({ queryKey: ["library"] });
-      void queryClient.invalidateQueries({ queryKey: ["index"] });
       void queryClient.invalidateQueries({ queryKey: ["agents"] });
-      void queryClient.invalidateQueries({ queryKey: ["scan"] });
-      void queryClient.invalidateQueries({ queryKey: ["links"] });
+      void refreshLibrary(queryClient);
     },
   });
 }
@@ -238,9 +251,7 @@ export function useSaveSkillFile() {
       call<SkillFile>("skill_write", vars),
     onSuccess: (file, vars) => {
       queryClient.setQueryData(queryKeys.skillFile(vars.dirPath), file);
-      // 内容变了，清单与索引都需要重新取数
-      void queryClient.invalidateQueries({ queryKey: ["scan"] });
-      void queryClient.invalidateQueries({ queryKey: ["index"] });
+      void refreshLibrary(queryClient);
       toast.success("已保存");
     },
     onError: (error) => {
@@ -281,21 +292,50 @@ export function useLinkMatrix() {
 export function useSetLinkEnabled() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (vars: {
-      skillDirName: string;
-      agentIds: string[];
-      enabled: boolean;
-      policy?: ConflictPolicy;
-    }) =>
-      call<LinkResult[]>("link_set_enabled", {
-        skillDirName: vars.skillDirName,
-        agentIds: vars.agentIds,
-        enabled: vars.enabled,
-        policy: vars.policy,
-      }),
+    mutationFn: (
+      vars: { agentIds: string[]; enabled: boolean } & (
+        | { skillDirName: string; policy?: ConflictPolicy }
+        | { skillDirNames: string[]; libraryPath: string }
+      ),
+    ) => {
+      if (!vars.agentIds.length)
+        throw new IpcError("Config", "请先选择已就绪的 Agent");
+      return "skillDirNames" in vars
+        ? call<LinkResult[]>("link_set_enabled_batch", vars)
+        : call<LinkResult[]>("link_set_enabled", vars);
+    },
     onSuccess: (results, vars) => {
       void queryClient.invalidateQueries({ queryKey: ["scan"] });
       void queryClient.invalidateQueries({ queryKey: queryKeys.matrix });
+      if ("skillDirNames" in vars) {
+        const problems = results.filter(
+          (r) => r.action === "failed" || r.action === "skipped",
+        );
+        const changed = results.filter(
+          (r) => r.action === "enabled" || r.action === "disabled",
+        ).length;
+        const action = vars.enabled ? "启用" : "禁用";
+        if (!results.length) toast.warning("没有可操作的目标");
+        else if (problems.length)
+          toast.warning(
+            `已${action} ${changed} 个链接，${problems.length} 项未完成`,
+            {
+              description: problems
+                .slice(0, 4)
+                .map(
+                  (r) =>
+                    `${r.skillId} · ${r.agentId}：${r.message ?? "请检查链接状态"}`,
+                )
+                .join("\n"),
+              duration: 8000,
+            },
+          );
+        else
+          toast.success(
+            `已${action} ${changed} 个链接，${results.length - changed} 个无需更改`,
+          );
+        return;
+      }
 
       if (results.length === 0) {
         toast.warning("没有可操作的 Agent");
@@ -340,10 +380,7 @@ export function useAdoptSkill() {
     mutationFn: (vars: { agentId: string; dirName: string }) =>
       call<AdoptResult>("skill_adopt", vars),
     onSuccess: (result) => {
-      void queryClient.invalidateQueries({ queryKey: ["scan"] });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.matrix });
-      void queryClient.invalidateQueries({ queryKey: ["index"] });
-
+      void refreshLibrary(queryClient);
       toast.success("已纳入中央库", {
         description: result.copiedAcrossVolumes
           ? `跨卷复制完成（较慢）。内容现位于 ${result.libraryPath}`
@@ -367,24 +404,28 @@ export function useRelocateLibrary() {
   return useMutation({
     mutationFn: (vars: { newPath: string; moveData: boolean }) =>
       call<RelocateResult>("library_relocate", vars),
-    onSuccess: (result) => {
-      void queryClient.invalidateQueries({ queryKey: ["scan"] });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.matrix });
-      void queryClient.invalidateQueries({ queryKey: ["library"] });
-      void queryClient.invalidateQueries({ queryKey: ["index"] });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.config });
+    onSuccess: async (result) => {
+      useSkillStore.getState().clearSelection();
+      await queryClient.invalidateQueries({ queryKey: queryKeys.config });
+      void refreshLibrary(queryClient);
 
       if (result.failed.length > 0) {
-        toast.error(`${result.failed.length} 个链接未能重写`, {
+        toast.error("中央库迁移未完成", {
           description:
             "旧数据已保留，配置未改动。可修复后重试。\n" +
             result.failed.slice(0, 3).join("\n"),
         });
         return;
       }
+      if (result.moved && !result.oldDataRemoved) {
+        toast.warning("已切换到新库，旧技能目录未能完全清理", {
+          description: result.from,
+        });
+        return;
+      }
       toast.success(`中央库已迁移，重写了 ${result.relinked.length} 个链接`, {
         description: result.oldDataRemoved
-          ? `旧位置的数据已清除。新位置：${result.to}`
+          ? `旧技能目录已清理，原恢复区保留。新位置：${result.to}`
           : `旧位置数据已保留。新位置：${result.to}`,
       });
     },
@@ -541,8 +582,7 @@ export function usePull() {
       call<SyncStatus>("git_pull", { libraryPath }),
     onSuccess: (status) => {
       void queryClient.invalidateQueries({ queryKey: ["git"] });
-      void queryClient.invalidateQueries({ queryKey: ["scan"] });
-      void queryClient.invalidateQueries({ queryKey: ["index"] });
+      void refreshLibrary(queryClient);
 
       const imported = status.importedSkills;
       if (imported.length === 0) {
@@ -627,6 +667,8 @@ export function useSetGitRemote() {
       call<GitAvailability>("git_set_remote", vars),
     onSuccess: (status) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.gitStatus });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.config });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.gitSync });
       toast.success(`已绑定仓库：${status.remoteUrl}`);
     },
     onError: (error) => {
@@ -665,9 +707,7 @@ export function useApplyTags() {
       path: string;
     }) => call<TagReport>("tags_apply", vars),
     onSuccess: (report) => {
-      void queryClient.invalidateQueries({ queryKey: ["tags"] });
-      void queryClient.invalidateQueries({ queryKey: ["index"] });
-      void queryClient.invalidateQueries({ queryKey: ["scan"] });
+      void refreshLibrary(queryClient);
 
       // 部分失败必须明说，不能让用户以为全改完了
       if (report.failed.length > 0) {
@@ -736,9 +776,7 @@ export function useImportApply() {
       path: string;
     }) => call<ImportReport>("import_apply", vars),
     onSuccess: (report) => {
-      void queryClient.invalidateQueries({ queryKey: ["index"] });
-      void queryClient.invalidateQueries({ queryKey: ["scan"] });
-      void queryClient.invalidateQueries({ queryKey: ["library"] });
+      void refreshLibrary(queryClient);
 
       const failed = report.outcomes.filter((o) => o.reason && !o.dirName);
       const skipped = report.outcomes.filter((o) => o.action === "skip");
@@ -809,10 +847,8 @@ export function useUninstallSkills() {
     mutationFn: (vars: { dirNames: string[]; path: string }) =>
       call<UninstallReport>("skills_uninstall", vars),
     onSuccess: (report) => {
-      void queryClient.invalidateQueries({ queryKey: ["scan"] });
-      void queryClient.invalidateQueries({ queryKey: ["index"] });
-      void queryClient.invalidateQueries({ queryKey: ["library"] });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.matrix });
+      useSkillStore.getState().clearSelection();
+      void refreshLibrary(queryClient);
 
       const removed = report.outcomes.filter((o) => o.action === "removed");
       const skipped = report.outcomes.filter((o) => o.action === "skipped");

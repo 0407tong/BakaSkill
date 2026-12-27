@@ -25,6 +25,17 @@ use serde::Serialize;
 use crate::error::{AppError, AppResult};
 use crate::platform::volume::{self, VolumeKind};
 
+/// 接收前端传回的目录名时只允许一个普通目录段，避免 join 跳出选定的目录。
+pub(crate) fn validate_skill_dir_name(name: &str) -> AppResult<()> {
+    if name.trim().is_empty() || name.ends_with(['.', ' ']) || name.contains(['/', '\\', ':', '\0'])
+    {
+        return Err(AppError::Config(format!(
+            "不是合法的 Skill 目录名：{name:?}"
+        )));
+    }
+    Ok(())
+}
+
 /// 中央库中存放 Skill 的子目录名
 pub const SKILLS_DIR: &str = "skills";
 /// 中央库中存放派生数据的子目录名

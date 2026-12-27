@@ -20,7 +20,6 @@ import type { AgentDetection, SkillSummary } from "@/types/ipc";
 export interface BulkActionBarProps {
   /** 当前可见（已过滤）的 Skill，用于「全选」的语义 */
   visible: readonly SkillSummary[];
-  allSkills: readonly SkillSummary[];
   /** 当前选中的单个 Agent（null 表示总览「全部」视角） */
   activeAgent?: AgentDetection | null;
   /** 所有已就绪 Agent（总览视角下供批量操作选择目标） */
@@ -35,7 +34,6 @@ export interface BulkActionBarProps {
  */
 export function BulkActionBar({
   visible,
-  allSkills,
   activeAgent = null,
   readyAgents = [],
 }: BulkActionBarProps) {
@@ -51,53 +49,69 @@ export function BulkActionBar({
   const [targetPicker, setTargetPicker] = useState<"enable" | "disable" | null>(
     null,
   );
-  const [batchBusy, setBatchBusy] = useState(false);
+  // 即使扫描结果在用户勾选后发生了变化，也只处理当前可见的条目。
+  const selectedSet = new Set(selectedIds);
+  const selected = visible.filter((s) => selectedSet.has(s.id));
+  const actionable = selected.filter((s) => s.inCentralLibrary);
+  const notInLibrary = selected.length - actionable.length;
+  const hasSelection = selected.length > 0;
+  const busy = setEnabled.isPending;
+  const agentDisabled = activeAgent
+    ? activeAgent.status !== "detected"
+    : !readyAgents.length;
+  const exportable = actionable.map((s) => s.dirName);
 
-  const actionable = allSkills.filter(
-    (s) => selectedIds.includes(s.id) && s.inCentralLibrary,
-  );
-  const notInLibrary = selectedIds.length - actionable.length;
-  const hasSelection = selectedIds.length > 0;
-
-  const runForAgents = async (enabled: boolean, agentIds: string[]) => {
-    setBatchBusy(true);
-    try {
-      for (const skill of actionable) {
-        await setEnabled.mutateAsync({
-          skillDirName: skill.dirName,
-          agentIds,
-          enabled,
-        });
-      }
-      clearSelection();
-      setTargetPicker(null);
-    } finally {
-      setBatchBusy(false);
-    }
+  const runForAgents = (enabled: boolean, agentIds: string[]) => {
+    if (
+      !libraryPath ||
+      agentDisabled ||
+      !agentIds.length ||
+      !exportable.length ||
+      busy
+    )
+      return;
+    setEnabled.mutate(
+      { skillDirNames: exportable, libraryPath, agentIds, enabled },
+      {
+        onSuccess: (results) => {
+          setTargetPicker(null);
+          // 只移除本批中每一个目标都成功的条目，保留失败项和请求期间的新勾选。
+          const done = new Map<string, number>();
+          for (const r of results) {
+            if (r.action !== "failed" && r.action !== "skipped")
+              done.set(r.skillId, (done.get(r.skillId) ?? 0) + 1);
+          }
+          const completed = new Set(
+            actionable
+              .filter((s) => done.get(s.dirName) === agentIds.length)
+              .map((s) => s.id),
+          );
+          setSelectedIds(
+            useSkillStore
+              .getState()
+              .selectedIds.filter((id) => !completed.has(id)),
+          );
+        },
+      },
+    );
   };
 
   const triggerEnable = (enabled: boolean) => {
     if (activeAgent) {
-      void runForAgents(enabled, [activeAgent.id]);
+      runForAgents(enabled, [activeAgent.id]);
       return;
     }
     if (readyAgents.length > 1) {
       setTargetPicker(enabled ? "enable" : "disable");
       return;
     }
-    void runForAgents(
+    runForAgents(
       enabled,
       readyAgents.map((a) => a.id),
     );
   };
 
-  const allVisibleSelected =
-    visible.length > 0 && visible.every((s) => selectedIds.includes(s.id));
-
-  const exportable = actionable.map((s) => s.dirName);
-  const busy = batchBusy || setEnabled.isPending;
-  const agentDisabled =
-    Boolean(activeAgent) && activeAgent?.status !== "detected";
+  const allVisibleSelected = hasSelection && visible.length === selected.length;
 
   return (
     <div
@@ -109,7 +123,7 @@ export function BulkActionBar({
     >
       {hasSelection ? (
         <span className="text-xs font-medium text-accent">
-          已选 {selectedIds.length} 个 Skill
+          已选 {selected.length} 个 Skill
         </span>
       ) : null}
 
@@ -124,7 +138,7 @@ export function BulkActionBar({
           size="sm"
           variant={hasSelection ? "secondary" : "ghost"}
           title="勾选卡片或列表中的复选框，可以批量管理 Skill"
-          disabled={visible.length === 0}
+          disabled={!visible.length || busy}
           onClick={() =>
             setSelectedIds(allVisibleSelected ? [] : visible.map((s) => s.id))
           }
@@ -161,7 +175,7 @@ export function BulkActionBar({
             <Button
               size="sm"
               variant="secondary"
-              disabled={exportable.length === 0}
+              disabled={!exportable.length || busy}
               onClick={() => setExportOpen(true)}
             >
               <Download className="size-3.5" />
@@ -171,6 +185,7 @@ export function BulkActionBar({
             <Button
               size="sm"
               variant="danger"
+              disabled={!actionable.length || busy}
               onClick={() => setUninstallOpen(true)}
             >
               <Trash2 className="size-3.5" />
@@ -209,7 +224,7 @@ export function BulkActionBar({
           agents={readyAgents}
           busy={busy}
           onConfirm={(agentIds) =>
-            void runForAgents(targetPicker === "enable", agentIds)
+            runForAgents(targetPicker === "enable", agentIds)
           }
         />
       ) : null}
@@ -225,7 +240,7 @@ export function BulkActionBar({
           <UninstallDialog
             open={uninstallOpen}
             onOpenChange={setUninstallOpen}
-            skills={allSkills.filter((s) => selectedIds.includes(s.id))}
+            skills={selected}
             libraryPath={libraryPath}
           />
         </>

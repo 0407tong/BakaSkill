@@ -37,7 +37,10 @@ export function SkillToggle({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerMode, setPickerMode] = useState<"enable" | "disable">("enable");
 
-  const canToggle = skill.inCentralLibrary;
+  const targetReady = activeAgentId
+    ? readyAgents.some((a) => a.id === activeAgentId)
+    : readyAgents.length > 0;
+  const canToggle = skill.inCentralLibrary && targetReady;
   const busy = setEnabled.isPending;
 
   const enabledAgentIds = useMemo(
@@ -71,15 +74,18 @@ export function SkillToggle({
       canToggle &&
       (activeAgentState === "valid" ||
         activeAgentState === "absent" ||
-        activeAgentState === "dangling" ||
-        !activeAgentState);
-    const reason = !canToggle
-      ? "尚未纳入中央库，请先在详情中纳入中央库"
-      : !toggleable
-        ? "该位置存在目录冲突或外部链接，请在映射矩阵中处理"
-        : isEnabled
-          ? "在当前 Agent 中禁用"
-          : "在当前 Agent 中启用";
+        activeAgentState === "dangling");
+    const reason = !targetReady
+      ? "请先在设置中创建该 Agent 的技能目录"
+      : !activeAgentState
+        ? "尚未取得链接状态，请重新扫描"
+        : !canToggle
+          ? "尚未纳入中央库，请先在详情中纳入中央库"
+          : !toggleable
+            ? "该位置存在目录冲突或外部链接，请在映射矩阵中处理"
+            : isEnabled
+              ? "在当前 Agent 中禁用"
+              : "在当前 Agent 中启用";
 
     return (
       <Tooltip label={busy ? "正在处理…" : reason}>
@@ -122,15 +128,17 @@ export function SkillToggle({
   const nextEnabled = state !== "all";
   const needPicker = readyCount > 1;
 
-  const reason = !canToggle
-    ? "尚未纳入中央库，请先在详情中纳入中央库"
-    : needPicker
-      ? nextEnabled
-        ? "选择要启用的 Agent"
-        : "选择要禁用的 Agent"
-      : nextEnabled
-        ? "启用到已就绪 Agent"
-        : "禁用链接";
+  const reason = !targetReady
+    ? "暂无已就绪的 Agent，请先在设置中配置技能目录"
+    : !canToggle
+      ? "尚未纳入中央库，请先在详情中纳入中央库"
+      : needPicker
+        ? nextEnabled
+          ? "选择要启用的 Agent"
+          : "选择要禁用的 Agent"
+        : nextEnabled
+          ? "启用到已就绪 Agent"
+          : "禁用链接";
 
   const handleToggle = () => {
     if (!canToggle) return;
@@ -169,7 +177,7 @@ export function SkillToggle({
         </span>
       </Tooltip>
 
-      {needPicker ? (
+      {needPicker && pickerOpen ? (
         <AgentTargetDialog
           open={pickerOpen}
           onOpenChange={setPickerOpen}

@@ -73,28 +73,9 @@ pub struct UninstallReport {
 /// 回收站送不进时的落脚处（中央库内，仍在用户手里）
 const FALLBACK_DIR: &str = "removed";
 
-/// 校验目录名是**单个正常目录段**。
-///
-/// 这是路径穿越的第一道闸门。`dir_name` 由前端回传，虽然来自我们自己的扫描结果，
-/// 中间仍可能被改过——而这里一旦被绕过，删的就是中央库外面的东西。
-fn validate_segment(dir_name: &str) -> AppResult<()> {
-    let bad = dir_name.is_empty()
-        || dir_name == "."
-        || dir_name == ".."
-        || dir_name.contains(['/', '\\'])
-        || dir_name.contains(':');
-
-    if bad {
-        return Err(AppError::Config(format!(
-            "不是合法的 Skill 目录名：{dir_name:?}"
-        )));
-    }
-    Ok(())
-}
-
 /// 定位中央库里的这个 Skill，并确认它确实落在 `<中央库>/skills/` 之内。
 fn resolve_skill_dir(root: &Path, dir_name: &str) -> AppResult<PathBuf> {
-    validate_segment(dir_name)?;
+    library::validate_skill_dir_name(dir_name)?;
 
     let skills_root = library::skills_dir(root);
     let candidate = skills_root.join(dir_name);

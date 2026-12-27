@@ -69,6 +69,10 @@ export function AgentDirSettings() {
   if (!config || !detections.data) return null;
 
   const agents = detections.data;
+  const newId = newAgent.id.trim().toLowerCase();
+  const duplicate = [...agents, ...config.agents].some(
+    (a) => a.id.toLowerCase() === newId,
+  );
   // 已启用且已安装/自定义的排在主列表；手动停用或未安装的折叠在底部
   const visible = agents.filter(
     (a) => a.enabled && a.status !== "notInstalled",
@@ -86,6 +90,7 @@ export function AgentDirSettings() {
       displayName?: string | null;
       enabled?: boolean;
     },
+    onSaved?: () => void,
   ) => {
     const existing = config.agents.find((a) => a.id === id);
     const next = existing
@@ -99,7 +104,7 @@ export function AgentDirSettings() {
             displayName: patch.displayName ?? null,
           },
         ];
-    save({ ...config, agents: next });
+    save({ ...config, agents: next }, onSaved);
   };
 
   const removeAgent = (agent: AgentDetection) => {
@@ -110,8 +115,8 @@ export function AgentDirSettings() {
         agents: config.agents.filter((a) => a.id !== agent.id),
       });
     } else {
-      // 内置 Agent：标记为停用并清除覆盖路径，从日常管理中移除（可在底部恢复）
-      patchAgent(agent.id, { enabled: false, skillDir: null });
+      // 仅停用，恢复时保留原来的自定义目录。
+      patchAgent(agent.id, { enabled: false });
     }
   };
 
@@ -119,8 +124,13 @@ export function AgentDirSettings() {
     patchAgent(agentId, { enabled: true });
   };
 
-  const save = (next: ConfigView) => {
-    setConfig.mutate(next, { onSuccess: () => setEditing(null) });
+  const save = (next: ConfigView, onSaved?: () => void) => {
+    setConfig.mutate(next, {
+      onSuccess: () => {
+        setEditing(null);
+        onSaved?.();
+      },
+    });
   };
 
   const startEdit = (agent: AgentDetection) => {
@@ -321,15 +331,20 @@ export function AgentDirSettings() {
               <Button
                 size="sm"
                 disabled={
-                  !newAgent.id.trim() || !newAgent.skillDir.trim() || busy
+                  !newId || duplicate || !newAgent.skillDir.trim() || busy
                 }
                 onClick={() => {
-                  patchAgent(newAgent.id.trim(), {
-                    skillDir: newAgent.skillDir.trim(),
-                    displayName: newAgent.displayName.trim() || null,
-                  });
-                  setNewAgent({ id: "", displayName: "", skillDir: "" });
-                  setAdding(false);
+                  patchAgent(
+                    newAgent.id.trim(),
+                    {
+                      skillDir: newAgent.skillDir.trim(),
+                      displayName: newAgent.displayName.trim() || null,
+                    },
+                    () => {
+                      setNewAgent({ id: "", displayName: "", skillDir: "" });
+                      setAdding(false);
+                    },
+                  );
                 }}
               >
                 添加
@@ -342,6 +357,11 @@ export function AgentDirSettings() {
                 取消
               </Button>
             </div>
+            {duplicate && (
+              <p role="alert" className="text-xs text-danger">
+                这个 ID 已被使用，请换一个 ID 或编辑已有 Agent。
+              </p>
+            )}
             <p className="text-[11px] text-fg-subtle">
               用于注册表里还没有的 Agent：填上它放 Skill
               的目录即可纳入统一管理。

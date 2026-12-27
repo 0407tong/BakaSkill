@@ -365,7 +365,7 @@ function AgentSwitchList({ skill }: { skill: SkillSummary }) {
       <ul className="space-y-1">
         {agents.map((agent) => {
           const cell = cellByAgent.get(agent.id);
-          const state = cell?.state ?? "absent";
+          const state = cell?.state;
           const checked = state === "valid";
           const canToggle =
             state === "valid" || state === "absent" || state === "dangling";
@@ -379,7 +379,11 @@ function AgentSwitchList({ skill }: { skill: SkillSummary }) {
                 <div className="truncate text-xs font-medium text-fg">
                   {agent.displayName}
                 </div>
-                {state === "conflict" ? (
+                {!state ? (
+                  <div className="text-xs text-fg-muted">
+                    链接状态待确认，请重新扫描
+                  </div>
+                ) : state === "conflict" ? (
                   <div className="text-[10px] text-warning">
                     位置被真实目录占用
                   </div>

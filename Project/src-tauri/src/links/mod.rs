@@ -152,13 +152,6 @@ fn paths_for(
     )
 }
 
-/// 判断一个链接的目标是否位于中央库内
-fn target_in_library(target: &Path, central_root: &Path) -> bool {
-    let t = normalize(target);
-    let lib = normalize(&library::skills_dir(central_root));
-    t.starts_with(&lib)
-}
-
 fn normalize(p: &Path) -> String {
     dunce::simplified(p)
         .to_string_lossy()
@@ -176,32 +169,27 @@ pub fn inspect(
 ) -> LinkCell {
     let (link_path, target) = paths_for(central_root, agent_skill_dir, skill_dir_name);
 
-    let kind = link::classify(&link_path).unwrap_or(LinkKind::Missing);
-
-    let state = match kind {
-        LinkKind::Missing => {
-            if !target.is_dir() {
-                // 中央库里没有这个 Skill，谈不上启用
-                LinkState::Absent
-            } else {
-                LinkState::Absent
+    let mut actual_target = None;
+    let state = match link::classify(&link_path) {
+        Ok(LinkKind::Missing) => LinkState::Absent,
+        Ok(LinkKind::NotALink) | Err(_) => LinkState::Conflict,
+        Ok(LinkKind::SymlinkDir | LinkKind::SymlinkFile) => {
+            actual_target = std::fs::read_link(&link_path).ok();
+            LinkState::ForeignSymlink
+        }
+        Ok(LinkKind::Junction) => {
+            actual_target = link::junction_target(&link_path).ok().flatten();
+            match actual_target.as_deref() {
+                Some(actual) if link::paths_equal(actual, &target) => {
+                    if actual.is_dir() {
+                        LinkState::Valid
+                    } else {
+                        LinkState::Dangling
+                    }
+                }
+                _ => LinkState::ForeignLink,
             }
         }
-        LinkKind::NotALink => LinkState::Conflict,
-        LinkKind::SymlinkDir | LinkKind::SymlinkFile => LinkState::ForeignSymlink,
-        LinkKind::Junction => match link::junction_target(&link_path) {
-            Ok(Some(actual)) => {
-                if !target_in_library(&actual, central_root) {
-                    LinkState::ForeignLink
-                } else if actual.exists() {
-                    LinkState::Valid
-                } else {
-                    LinkState::Dangling
-                }
-            }
-            // 读不出目标：当作外部链接处理，不代管
-            _ => LinkState::ForeignLink,
-        },
     };
 
     LinkCell {
@@ -209,8 +197,7 @@ pub fn inspect(
         agent_id: agent_id.to_string(),
         state,
         link_path: link_path.display().to_string(),
-        target_path: (kind != LinkKind::Missing && kind != LinkKind::NotALink)
-            .then(|| target.display().to_string()),
+        target_path: actual_target.map(|p| p.display().to_string()),
     }
 }
 
@@ -238,13 +225,16 @@ pub fn enable(
         );
     }
 
-    let kind = link::classify(&link_path).unwrap_or(LinkKind::Missing);
+    let kind = match link::classify(&link_path) {
+        Ok(kind) => kind,
+        Err(err) => return LinkResult::from_error(skill_id, agent_id, &link_path, &err),
+    };
 
     match kind {
         LinkKind::Missing => {}
         LinkKind::Junction => {
             match link::junction_target(&link_path) {
-                Ok(Some(actual)) if target_in_library(&actual, central_root) => {
+                Ok(Some(actual)) if link::paths_equal(&actual, &target) => {
                     if actual.exists() {
                         // 已启用，幂等
                         return LinkResult::ok(
@@ -266,10 +256,7 @@ pub fn enable(
                         agent_id,
                         &link_path,
                         &target,
-                        format!(
-                            "该位置已是指向中央库外部的链接（{}），不覆盖。",
-                            actual.display()
-                        ),
+                        format!("该链接指向其他位置（{}），已跳过。", actual.display()),
                     );
                 }
                 _ => {
@@ -351,7 +338,10 @@ pub fn disable(
     skill_dir_name: &str,
 ) -> LinkResult {
     let (link_path, target) = paths_for(central_root, agent_skill_dir, skill_dir_name);
-    let kind = link::classify(&link_path).unwrap_or(LinkKind::Missing);
+    let kind = match link::classify(&link_path) {
+        Ok(kind) => kind,
+        Err(err) => return LinkResult::from_error(skill_id, agent_id, &link_path, &err),
+    };
 
     match kind {
         LinkKind::Missing => LinkResult::ok(
@@ -377,17 +367,14 @@ pub fn disable(
         ),
         LinkKind::Junction => {
             match link::junction_target(&link_path) {
-                Ok(Some(actual)) if target_in_library(&actual, central_root) => {}
+                Ok(Some(actual)) if link::paths_equal(&actual, &target) => {}
                 Ok(Some(actual)) => {
                     return LinkResult::skipped(
                         skill_id,
                         agent_id,
                         &link_path,
                         &target,
-                        format!(
-                            "该链接指向中央库外部（{}），不是 SkillHub 建立的，已拒绝删除。",
-                            actual.display()
-                        ),
+                        format!("该链接指向其他位置（{}），已保留。", actual.display()),
                     );
                 }
                 // 断链且读不出目标：无法确认是我们建的，拒绝
@@ -397,7 +384,7 @@ pub fn disable(
                         agent_id,
                         &link_path,
                         &target,
-                        "无法确认该链接是否由 SkillHub 建立，已拒绝删除。",
+                        "无法读取链接目标，已保留该链接。",
                     );
                 }
             }
@@ -452,6 +439,7 @@ pub fn adopt(
     agent_skill_dir: &Path,
     dir_name: &str,
 ) -> Result<AdoptResult, AppError> {
+    library::validate_skill_dir_name(dir_name)?;
     let source = agent_skill_dir.join(dir_name);
     let destination = library::skills_dir(central_root).join(dir_name);
 
@@ -461,7 +449,7 @@ pub fn adopt(
             source.display()
         )));
     }
-    if link::is_junction(&source) {
+    if link::classify(&source)? != LinkKind::NotALink {
         return Err(AppError::NotAJunction(format!(
             "{} 已经是链接，无需重复纳入。",
             source.display()
@@ -554,11 +542,27 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), AppError> {
     let entries = std::fs::read_dir(from)
         .map_err(|err| AppError::from_io(&format!("读取源目录失败：{}", from.display()), err))?;
 
-    for entry in entries.filter_map(Result::ok) {
+    for entry in entries {
+        let entry = entry.map_err(|e| AppError::from_io("读取待复制的目录项失败", e))?;
         let src = entry.path();
         let dst = to.join(entry.file_name());
-
-        if src.is_dir() {
+        // 复制后可能移除原件。无法完整复制时中止，不跳过条目，也不跟随链接。
+        let kind = entry
+            .file_type()
+            .map_err(|e| AppError::from_io("无法确定目录项类型", e))?;
+        if kind.is_symlink() || link::is_junction(&src) {
+            return Err(AppError::Conflict(format!(
+                "{} 是链接。请先检查该条目，原目录已保留。",
+                src.display()
+            )));
+        }
+        if link::classify(&dst)? != LinkKind::Missing {
+            return Err(AppError::Conflict(format!(
+                "目标已被占用：{}",
+                dst.display()
+            )));
+        }
+        if kind.is_dir() {
             copy_tree(&src, &dst)?;
         } else {
             std::fs::copy(&src, &dst).map_err(|err| {
@@ -661,6 +665,27 @@ pub struct RelocateResult {
     pub old_data_removed: bool,
 }
 
+/// 修改前重新核实链接归属。若新链接未能建立，尝试还原原来的入口。
+fn replace_target(path: &Path, expected: &Path, next: &Path) -> Result<(), AppError> {
+    if !next.is_dir()
+        || !link::junction_target(path)?.is_some_and(|t| link::paths_equal(&t, expected))
+    {
+        return Err(AppError::Conflict(
+            "目标不可用或原链接已变化，已停止迁移。".into(),
+        ));
+    }
+    link::delete_junction(path)?;
+    if let Err(err) = link::create_junction(next, path) {
+        if let Err(restore) = link::create_junction(expected, path) {
+            return Err(AppError::Io(format!(
+                "重建失败（{err}），原链接也未能恢复（{restore}）。"
+            )));
+        }
+        return Err(err);
+    }
+    Ok(())
+}
+
 /// 迁移中央库到新位置，并重写所有指向它的链接。
 ///
 /// # 执行顺序（**不可调换**）
@@ -669,7 +694,7 @@ pub struct RelocateResult {
 /// 2. **复制**数据到新位置（不用 rename —— 旧数据必须保持可用，
 ///    直到所有链接都改指成功，否则中途失败会让用户既没有旧库也没有新库）；
 /// 3. 重写所有指向旧库的链接，使其指向新库；
-/// 4. **只有在全部链接重写成功之后**，才删除旧位置的数据（仅当 `move_data`）。
+/// 4. 成功切换配置后，才允许清理旧 skills 目录。保留本地恢复区。
 ///
 /// 顺序若反了（先删旧数据再重写链接），一旦中途失败，
 /// 用户会同时失去数据和链接。
@@ -683,8 +708,9 @@ pub fn relocate(
     new_root: &Path,
     agent_dirs: &[PathBuf],
     move_data: bool,
+    save_location: impl FnOnce() -> Result<(), AppError>,
 ) -> Result<RelocateResult, AppError> {
-    if normalize(old_root) == normalize(new_root) {
+    if link::paths_equal(old_root, new_root) {
         return Err(AppError::Config("新旧位置相同，无需迁移。".to_string()));
     }
     if !library::skills_dir(old_root).is_dir() {
@@ -693,91 +719,98 @@ pub fn relocate(
             old_root.display()
         )));
     }
-    if new_root.exists() && library::skills_dir(new_root).exists() {
+    let old_skills = library::skills_dir(old_root);
+    let new_skills = library::skills_dir(new_root);
+    if link::classify(&old_skills)? != LinkKind::NotALink {
+        return Err(AppError::Config(
+            "旧库的 skills 目录是链接，无法安全迁移。".into(),
+        ));
+    }
+    if new_root
+        .components()
+        .any(|c| c == std::path::Component::ParentDir)
+    {
+        return Err(AppError::Config(
+            "请选择不含上级目录跳转的绝对路径。".into(),
+        ));
+    }
+    if link::classify(&new_skills)? != LinkKind::Missing {
         return Err(AppError::Conflict(format!(
-            "新位置已经是一个中央库：{}。请换一个空文件夹。",
+            "新位置已有 skills 条目：{}。请换一个空文件夹。",
             new_root.display()
         )));
     }
-
-    // 1) 初始化新库骨架
-    library::initialize(&new_root.display().to_string())?;
-
-    // 2) 复制全部 Skill（复制而非移动，保证旧库在链接改指完成前仍然完整）
-    let old_skills = library::skills_dir(old_root);
-    let new_skills = library::skills_dir(new_root);
-    for entry in std::fs::read_dir(&old_skills)
-        .map_err(|err| AppError::from_io("读取旧中央库失败", err))?
-        .filter_map(Result::ok)
-    {
-        let src = entry.path();
-        if !src.is_dir() || link::is_junction(&src) {
-            continue;
-        }
-        let dst = new_skills.join(entry.file_name());
-        if dst.exists() {
-            continue;
-        }
-        copy_tree(&src, &dst)?;
+    // 解析现有父目录，包括经由目录链接选中的位置。避免把库复制进自身。
+    let source =
+        dunce::canonicalize(old_root).map_err(|e| AppError::from_io("无法解析旧库路径", e))?;
+    let parent = new_root
+        .ancestors()
+        .find(|p| p.exists())
+        .ok_or_else(|| AppError::Config("找不到新位置的上级目录。".into()))?;
+    let dest = dunce::canonicalize(parent).map_err(|e| AppError::from_io("无法解析新库路径", e))?;
+    if Path::new(&normalize(&dest)).starts_with(normalize(&source)) {
+        return Err(AppError::Config("请在原中央库以外选择新位置。".into()));
     }
 
-    // 3) 重写链接：先删旧链接再建新链接。
-    //    此刻新库数据已就位、旧库也仍在，任一步失败都不会丢数据。
-    let mut relinked = Vec::new();
-    let mut failed = Vec::new();
-
-    for agent_dir in agent_dirs {
-        let Ok(links_in_agent) = link::list_links_in(agent_dir) else {
-            continue;
-        };
-
-        for (link_path, target) in links_in_agent {
-            if !target_in_library(&target, old_root) {
-                continue; // 外部链接，不代管
-            }
-            let Some(dir_name) = link_path
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-            else {
+    // 先确认能读出所有链接，再在目标位置写入数据。
+    let mut pending = Vec::new();
+    for dir in agent_dirs {
+        for (path, actual) in link::list_links_in(dir)? {
+            let Some(name) = path.file_name() else {
                 continue;
             };
-            let new_target = new_skills.join(&dir_name);
-
-            if !new_target.is_dir() {
-                failed.push(format!(
-                    "{}：新中央库中没有对应的 {}",
-                    link_path.display(),
-                    dir_name
-                ));
-                continue;
-            }
-
-            if let Err(err) = link::delete_junction(&link_path) {
-                failed.push(format!("{}：删除旧链接失败（{err}）", link_path.display()));
-                continue;
-            }
-            match link::create_junction(&new_target, &link_path) {
-                Ok(()) => relinked.push(link_path.display().to_string()),
-                Err(err) => {
-                    failed.push(format!("{}：重建链接失败（{err}）", link_path.display()));
-                }
+            if link::paths_equal(&actual, &old_skills.join(name)) {
+                let next = new_skills.join(name);
+                pending.push((path, actual, next));
+            } else if move_data
+                && Path::new(&normalize(&actual)).starts_with(normalize(&old_skills))
+            {
+                return Err(AppError::Conflict(format!(
+                    "{} 指向旧库中的其他目录。请先检查链接，或选择保留旧数据。",
+                    path.display()
+                )));
             }
         }
     }
+    pending.sort();
+    pending.dedup();
+    library::initialize(&new_root.display().to_string())?;
+    copy_tree(&old_skills, &new_skills)?;
 
-    // 4) 只有全部成功才删除旧数据
-    let mut old_data_removed = false;
-    if move_data && failed.is_empty() {
-        // 只删 skills 与 .bakaskill，保留旧根目录本身（用户可能把别的文件放在那儿）
-        for sub in [library::SKILLS_DIR, library::META_DIR] {
-            let dir = old_root.join(sub);
-            if dir.is_dir() {
-                std::fs::remove_dir_all(&dir).map_err(|err| {
-                    AppError::from_io(&format!("删除旧数据失败：{}", dir.display()), err)
-                })?;
+    let mut relinked = Vec::new();
+    let mut failed = Vec::new();
+    for (path, previous, next) in &pending {
+        let change = replace_target(path, previous, next);
+        if let Err(err) = change {
+            failed.push(format!("{}：{err}", path.display()));
+            break;
+        }
+        relinked.push(path.display().to_string());
+    }
+
+    // 配置写入失败也回滚，避免一部分 Agent 指向新库，界面仍使用旧库。
+    if failed.is_empty() {
+        if let Err(err) = save_location() {
+            failed.push(format!("保存新库位置失败：{err}"));
+        }
+    }
+    if !failed.is_empty() {
+        for (path, previous, next) in pending[..relinked.len()].iter().rev() {
+            if let Err(err) = replace_target(path, next, previous) {
+                failed.push(format!("无法恢复链接 {}：{err}", path.display()));
             }
         }
-        old_data_removed = true;
+        relinked.clear();
+    }
+
+    let mut old_data_removed = false;
+    if move_data && failed.is_empty() {
+        // .bakaskill/removed 存放回收站无法接收的文件，不可随派生索引一起删掉。
+        if let Err(err) = std::fs::remove_dir_all(&old_skills) {
+            tracing::warn!(%err, "已切换中央库，未能完全清理旧技能目录");
+        } else {
+            old_data_removed = true;
+        }
     }
 
     tracing::info!(
@@ -1286,6 +1319,85 @@ mod tests {
         );
     }
 
+    #[test]
+    fn mismatched_targets_are_not_managed_or_removed() {
+        let f = setup();
+        add_central_skill(&f, "mine");
+        add_central_skill(&f, "other");
+        let path = f.agent_dir.join("mine");
+        for target in [
+            library::skills_dir(&f.central).join("other"),
+            f.central.join("skills-backup/mine"),
+        ] {
+            std::fs::create_dir_all(&target).unwrap();
+            link::create_junction(&target, &path).unwrap();
+            let cell = inspect(&f.central, "a", &f.agent_dir, "mine", "mine");
+            assert_eq!(cell.state, LinkState::ForeignLink);
+            assert!(link::paths_equal(
+                Path::new(&cell.target_path.unwrap()),
+                &target
+            ));
+            assert_eq!(
+                enable(
+                    &f.central,
+                    "a",
+                    &f.agent_dir,
+                    "mine",
+                    "mine",
+                    ConflictPolicy::Skip
+                )
+                .action,
+                LinkAction::Skipped
+            );
+            assert_eq!(
+                disable(&f.central, "a", &f.agent_dir, "mine", "mine").action,
+                LinkAction::Skipped
+            );
+            assert!(link::is_junction(&path));
+            link::delete_junction(&path).unwrap();
+        }
+    }
+
+    #[test]
+    fn relocate_rejects_nested_destination_and_preserves_loose_files_and_recovery() {
+        let f = setup();
+        let skills = library::skills_dir(&f.central);
+        std::fs::write(skills.join("notes.txt"), "hello").unwrap();
+        let recovery = library::meta_dir(&f.central).join("removed");
+        std::fs::create_dir_all(&recovery).unwrap();
+        std::fs::write(recovery.join("saved"), "backup").unwrap();
+        assert!(relocate(&f.central, &skills.join("new"), &[], true, || Ok(())).is_err());
+        assert!(!skills.join("new").exists());
+        let dest = f._tmp.path().join("dest");
+        relocate(&f.central, &dest, &[], true, || Ok(())).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dest.join("skills/notes.txt")).unwrap(),
+            "hello"
+        );
+        assert!(recovery.join("saved").is_file());
+    }
+
+    #[test]
+    fn failed_config_write_restores_links_and_keeps_source() {
+        let f = setup();
+        add_central_skill(&f, "mine");
+        let path = f.agent_dir.join("mine");
+        let target = library::skills_dir(&f.central).join("mine");
+        link::create_junction(&target, &path).unwrap();
+        let dest = f._tmp.path().join("new");
+        let result = relocate(&f.central, &dest, &[f.agent_dir], true, || {
+            Err(AppError::Io("test".into()))
+        })
+        .unwrap();
+        assert!(!result.failed.is_empty());
+        assert!(!result.old_data_removed);
+        assert!(link::paths_equal(
+            &link::junction_target(&path).unwrap().unwrap(),
+            &target
+        ));
+        assert!(target.join("SKILL.md").exists());
+    }
+
     // ---- 中央库迁移 ----
 
     #[test]
@@ -1316,6 +1428,7 @@ mod tests {
             &new_root,
             std::slice::from_ref(&f.agent_dir),
             true,
+            || Ok(()),
         )
         .unwrap();
 
@@ -1360,6 +1473,7 @@ mod tests {
             &new_root,
             std::slice::from_ref(&f.agent_dir),
             false,
+            || Ok(()),
         )
         .unwrap();
 
@@ -1381,7 +1495,7 @@ mod tests {
     #[test]
     fn relocate_rejects_same_path() {
         let f = setup();
-        let err = relocate(&f.central, &f.central, &[], true).unwrap_err();
+        let err = relocate(&f.central, &f.central, &[], true, || Ok(())).unwrap_err();
         assert!(matches!(err, AppError::Config(_)));
     }
 
@@ -1391,7 +1505,7 @@ mod tests {
         let empty = f._tmp.path().join("not-a-library");
         std::fs::create_dir_all(&empty).unwrap();
 
-        let err = relocate(&empty, &f._tmp.path().join("x"), &[], true).unwrap_err();
+        let err = relocate(&empty, &f._tmp.path().join("x"), &[], true, || Ok(())).unwrap_err();
         assert!(matches!(err, AppError::NotFound(_)));
     }
 
@@ -1401,7 +1515,7 @@ mod tests {
         let other = f._tmp.path().join("other-library");
         library::initialize(&other.display().to_string()).unwrap();
 
-        let err = relocate(&f.central, &other, &[], true).unwrap_err();
+        let err = relocate(&f.central, &other, &[], true, || Ok(())).unwrap_err();
         assert!(matches!(err, AppError::Conflict(_)));
     }
 
@@ -1429,6 +1543,7 @@ mod tests {
             &new_root,
             std::slice::from_ref(&f.agent_dir),
             true,
+            || Ok(()),
         )
         .unwrap();
 

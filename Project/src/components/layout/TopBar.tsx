@@ -6,7 +6,6 @@ import {
   Monitor,
   Moon,
   PanelLeft,
-  PanelRightOpen,
   RefreshCw,
   Search,
   Sun,
@@ -14,11 +13,12 @@ import {
 } from "lucide-react";
 
 import appIcon from "@/assets/app-icon.png";
+import { WindowControls } from "@/components/layout/WindowControls";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { useConfig, useSkillsScan } from "@/lib/queries";
+import { refreshLibrary, useConfig, useSkillsScan } from "@/lib/queries";
 import { useSkillStore, type SortKey } from "@/store/skillStore";
 import { useViewStore, type ThemeMode, type ViewMode } from "@/store/viewStore";
 
@@ -60,8 +60,6 @@ export function TopBar() {
   const setViewMode = useViewStore((s) => s.setViewMode);
   const themeMode = useViewStore((s) => s.themeMode);
   const setThemeMode = useViewStore((s) => s.setThemeMode);
-  const detailPanelOpen = useViewStore((s) => s.detailPanelOpen);
-  const closeDetail = useViewStore((s) => s.closeDetail);
   const showSystemSkills = useViewStore((s) => s.showSystemSkills);
   const setShowSystemSkills = useViewStore((s) => s.setShowSystemSkills);
 
@@ -84,18 +82,20 @@ export function TopBar() {
   };
 
   const refresh = () => {
-    void queryClient.invalidateQueries({ queryKey: ["scan"] });
     void queryClient.invalidateQueries({ queryKey: ["agents"] });
-    void queryClient.invalidateQueries({ queryKey: ["index"] });
-    void queryClient.invalidateQueries({ queryKey: ["links"] });
+    void refreshLibrary(queryClient);
   };
 
   const toggleLabel = collapsed ? "展开侧边栏" : "折叠侧边栏";
   return (
-    <header className="sh-frost flex h-16 shrink-0 items-center gap-3 border-b border-border bg-surface px-5">
+    <header
+      data-tauri-drag-region="deep"
+      className="sh-frost flex h-14 shrink-0 items-center gap-3 border-b border-border bg-surface pl-5 select-none"
+    >
       <div className="flex w-49 shrink-0 items-center gap-2.5">
         <img
           src={appIcon}
+          draggable={false}
           alt=""
           className="size-9 rounded-md ring-1 ring-border"
         />
@@ -119,11 +119,11 @@ export function TopBar() {
 
       {showSkillControls ? (
         <>
-          <div className="mr-auto ml-1 w-full min-w-0 max-w-lg">
+          <div className="mr-auto ml-1 min-w-0 max-w-lg flex-1">
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜索名称或正文，支持 tag: / agent: / is: 筛选"
+              placeholder="搜索 Skill，支持 tag: / agent: / is: 筛选"
               className="h-9 pl-9"
               aria-label="搜索 Skill"
               title={
@@ -159,7 +159,10 @@ export function TopBar() {
               type="button"
               role="switch"
               aria-checked={showSystemSkills}
-              onClick={() => setShowSystemSkills(!showSystemSkills)}
+              onClick={() => {
+                useSkillStore.getState().clearSelection();
+                setShowSystemSkills(!showSystemSkills);
+              }}
               className={cn(
                 "flex h-9 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs transition-colors",
                 showSystemSkills
@@ -263,20 +266,8 @@ export function TopBar() {
             <ThemeIcon className="size-4" />
           </Button>
         </Tooltip>
-
-        {detailPanelOpen ? (
-          <Tooltip label="关闭详情面板">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={closeDetail}
-              aria-label="关闭详情面板"
-            >
-              <PanelRightOpen className="size-4" />
-            </Button>
-          </Tooltip>
-        ) : null}
       </div>
+      <WindowControls />
     </header>
   );
 }

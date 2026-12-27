@@ -24,7 +24,7 @@ use crate::skill::SkillDocument;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum InstanceKind {
-    /// 是 junction 且目标位于中央库内 —— 已纳管
+    /// 是 junction 且目标是中央库中的同名目录 —— 已纳管
     Managed,
     /// 普通目录，中央库中无同名 Skill
     External,
@@ -108,8 +108,6 @@ pub fn scan(agents: &[AgentDetection], central_root: Option<&Path>) -> AppResult
         _ => Vec::new(),
     };
 
-    let central_root_norm = central_root.map(normalize_path);
-
     // 并行扫描各 Agent
     let active: Vec<&AgentDetection> = agents
         .iter()
@@ -118,7 +116,7 @@ pub fn scan(agents: &[AgentDetection], central_root: Option<&Path>) -> AppResult
 
     let per_agent: Vec<(Vec<ScannedInstance>, Vec<String>, usize)> = active
         .par_iter()
-        .map(|agent| scan_one_agent(agent, central_root_norm.as_deref()))
+        .map(|agent| scan_one_agent(agent, central_root))
         .collect();
 
     let mut instances: Vec<ScannedInstance> = Vec::new();
@@ -144,7 +142,7 @@ pub fn scan(agents: &[AgentDetection], central_root: Option<&Path>) -> AppResult
 /// 扫描单个 Agent 的技能目录
 fn scan_one_agent(
     agent: &AgentDetection,
-    central_root: Option<&str>,
+    central_root: Option<&Path>,
 ) -> (Vec<ScannedInstance>, Vec<String>, usize) {
     let mut found = Vec::new();
     let mut skipped = Vec::new();
@@ -293,16 +291,18 @@ fn classify_link(
     dir_name: &str,
     group: Option<String>,
     is_system_group: bool,
-    central_root: Option<&str>,
+    central_root: Option<&Path>,
 ) -> Option<ScannedInstance> {
     let target = link::junction_target(path).ok().flatten();
     let target_str = target.as_ref().map(|t| t.display().to_string());
 
     let inside_central = match (&target, central_root) {
-        (Some(t), Some(root)) => normalize_path(t).starts_with(root),
+        (Some(t), Some(root)) => {
+            link::paths_equal(t, &crate::library::skills_dir(root).join(dir_name))
+        }
         _ => false,
     };
-    let target_exists = target.as_ref().map(|t| t.exists()).unwrap_or(false);
+    let target_exists = target.as_ref().is_some_and(|t| t.is_dir());
 
     let kind = if !inside_central {
         InstanceKind::ForeignLink
@@ -441,13 +441,6 @@ fn normalize_id(raw: &str) -> String {
     }
 }
 
-fn normalize_path(path: &Path) -> String {
-    dunce::simplified(path)
-        .to_string_lossy()
-        .trim_end_matches(['\\', '/'])
-        .to_lowercase()
-}
-
 fn has_manifest(dir: &Path) -> bool {
     find_manifest(dir).is_some()
 }
@@ -497,6 +490,23 @@ mod tests {
         std::fs::create_dir_all(dir).unwrap();
         std::fs::write(dir.join("SKILL.md"), body).unwrap();
         let _ = name;
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_sibling_of_the_library_is_not_a_managed_source() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("agent");
+        std::fs::create_dir(&dir).unwrap();
+        let target = tmp.path().join("library-old/skills/foo");
+        write_skill(&target, "foo", "---\nname: foo\n---\n");
+        link::create_junction(&target, &dir.join("foo")).unwrap();
+        let report = scan(&[detection("a", &dir)], Some(&tmp.path().join("library"))).unwrap();
+        assert_eq!(report.skills[0].managed_count, 0);
+        assert_eq!(
+            report.skills[0].instances[0].kind,
+            InstanceKind::ForeignLink
+        );
     }
 
     #[test]

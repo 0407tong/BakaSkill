@@ -158,10 +158,31 @@ pub fn link_matrix() -> AppResult<LinkMatrix> {
     })
 }
 
+fn check_batch(names: &[String], ids: &[String], agents: &[AgentDetection]) -> AppResult<()> {
+    if names.is_empty() {
+        return Err(AppError::Config("请先选择 Skill。".into()));
+    }
+    for name in names {
+        crate::library::validate_skill_dir_name(name)?;
+    }
+    if ids.is_empty() {
+        return Err(AppError::Config("请先选择已就绪的 Agent。".into()));
+    }
+    for id in ids {
+        if !agents.iter().any(|a| {
+            a.id == *id && a.enabled && a.status == AgentStatus::Detected && a.skill_dir.is_some()
+        }) {
+            return Err(AppError::Config(format!(
+                "Agent {id} 未就绪，请重新扫描并检查技能目录。"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// 启用/禁用一个 Skill 在指定 Agent 上的链接。
 ///
-/// `agent_ids` 为空表示对**所有已检测到的 Agent** 操作——
-/// 这对应 UI 上卡片的三态主开关。
+/// 调用方必须明确给出目标。空选择和失效的目标均在写入前报错。
 ///
 /// **逐条独立结果，部分失败不回滚已成功项**：回滚本身也是文件系统操作，
 /// 有可能再失败一次，把状态弄得更乱。失败项会在结果里明确标出。
@@ -172,53 +193,92 @@ pub fn link_set_enabled(
     enabled: bool,
     policy: Option<ConflictPolicy>,
 ) -> AppResult<Vec<LinkResult>> {
+    apply_links(
+        &[skill_dir_name],
+        &agent_ids,
+        enabled,
+        policy.unwrap_or_default(),
+        None,
+    )
+}
+
+/// 批量处理只检测一次 Agent，所有目录名和目标在第一项写入之前一起校验。
+#[tauri::command(async)]
+pub fn link_set_enabled_batch(
+    skill_dir_names: Vec<String>,
+    agent_ids: Vec<String>,
+    enabled: bool,
+    library_path: String,
+) -> AppResult<Vec<LinkResult>> {
+    apply_links(
+        &skill_dir_names,
+        &agent_ids,
+        enabled,
+        ConflictPolicy::Skip,
+        Some(&library_path),
+    )
+}
+
+fn apply_links(
+    names: &[String],
+    agent_ids: &[String],
+    enabled: bool,
+    policy: ConflictPolicy,
+    expected_root: Option<&str>,
+) -> AppResult<Vec<LinkResult>> {
     let Some(root) = resolve_central_root()? else {
         return Err(AppError::Config("尚未配置中央库路径".to_string()));
     };
-
+    if expected_root
+        .is_some_and(|path| !crate::platform::link::paths_equal(std::path::Path::new(path), &root))
+    {
+        return Err(AppError::Config("中央库已切换，请重新选择 Skill。".into()));
+    }
     let detections = crate::commands::agents::agents_detect()?;
-
-    let policy = policy.unwrap_or_default();
+    check_batch(names, agent_ids, &detections)?;
     let mut results = Vec::new();
 
     for detection in &detections {
         if !detection.enabled || detection.status != AgentStatus::Detected {
             continue;
         }
-        if !agent_ids.is_empty() && !agent_ids.contains(&detection.id) {
+        if !agent_ids.contains(&detection.id) {
             continue;
         }
         let Some(skill_dir) = detection.skill_dir.as_deref() else {
             continue;
         };
 
-        let result = if enabled {
-            links::enable(
-                &root,
-                &detection.id,
-                &PathBuf::from(skill_dir),
-                &skill_dir_name,
-                &skill_dir_name,
-                policy,
-            )
-        } else {
-            links::disable(
-                &root,
-                &detection.id,
-                &PathBuf::from(skill_dir),
-                &skill_dir_name,
-                &skill_dir_name,
-            )
-        };
+        let skill_dir = std::path::Path::new(skill_dir);
+        for skill_dir_name in names {
+            let result = if enabled {
+                links::enable(
+                    &root,
+                    &detection.id,
+                    skill_dir,
+                    skill_dir_name,
+                    skill_dir_name,
+                    policy,
+                )
+            } else {
+                links::disable(
+                    &root,
+                    &detection.id,
+                    skill_dir,
+                    skill_dir_name,
+                    skill_dir_name,
+                )
+            };
 
-        tracing::info!(
-            agent = %detection.id,
-            skill = %skill_dir_name,
-            enabled,
-            action = ?result.action,
-            "链接操作"
-        );
-        results.push(result);
+            tracing::info!(
+                agent = %detection.id,
+                skill = %skill_dir_name,
+                enabled,
+                action = ?result.action,
+                "链接操作"
+            );
+            results.push(result);
+        }
     }
 
     Ok(results)
@@ -274,28 +334,62 @@ pub fn library_relocate(
         .filter_map(|d| d.skill_dir.as_deref().map(PathBuf::from))
         .collect();
 
-    let result = links::relocate(
+    links::relocate(
         &PathBuf::from(&old_path),
         &PathBuf::from(&new_path),
         &agent_dirs,
         move_data,
-    )?;
+        || {
+            let mut updated = config::load()?;
+            if updated.central_library() != Some(old_path.as_str()) {
+                return Err(AppError::Conflict(
+                    "中央库配置已更改，请重新检查位置。".into(),
+                ));
+            }
+            updated.central_library_path = Some(new_path);
+            config::save(&updated)
+        },
+    )
+}
 
-    // 链接重写全部成功才更新配置；有失败项则保持旧配置，
-    // 让用户能看懂"当前到底在哪"，并重试。
-    if result.failed.is_empty() {
-        let mut updated = cfg.clone();
-        updated.central_library_path = Some(new_path);
-        config::save(&updated)?;
-        tracing::info!("中央库配置已更新");
-    } else {
-        tracing::warn!(
-            failed = result.failed.len(),
-            "存在未完成的链接，配置未更新，旧数据已保留"
-        );
-    }
+#[test]
+fn stale_or_empty_target_is_not_an_instruction_to_change_all_agents() {
+    let names = ["skill".into()];
+    assert!(check_batch(&names, &[], &[]).is_err());
+    assert!(check_batch(&names, &["gone".to_owned()], &[]).is_err());
+}
 
-    Ok(result)
+#[test]
+fn batch_checks_every_name_and_agent_before_writing() {
+    let agent = AgentDetection {
+        id: "codex".into(),
+        display_name: "Codex".into(),
+        icon: None,
+        status: AgentStatus::Detected,
+        skill_dir: Some("dummy".into()),
+        detected_by: vec![],
+        is_user_override: false,
+        is_custom: false,
+        enabled: true,
+        notes: None,
+        docs_url: None,
+    };
+    let agents = std::slice::from_ref(&agent);
+    let ids = ["codex".into()];
+    let names = ["first".into(), "second".into()];
+    assert!(check_batch(&names, &ids, agents).is_ok());
+    assert!(check_batch(&[], &ids, agents).is_err());
+    assert!(check_batch(&["first".into(), "../second".into()], &ids, agents).is_err());
+    assert!(check_batch(&names, &["codex".into(), "gone".into()], agents).is_err());
+    assert!(check_batch(
+        &names,
+        &ids,
+        &[AgentDetection {
+            enabled: false,
+            ..agent
+        }]
+    )
+    .is_err());
 }
 
 fn now_millis() -> i64 {
