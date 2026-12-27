@@ -195,7 +195,13 @@ export interface AgentDetection {
 
 /** Skill 在某个 Agent 中的存在形态 */
 export type InstanceKind =
-  "managed" | "external" | "externalDuplicate" | "dangling" | "foreignLink";
+  | "managed"
+  | "external"
+  | "externalDuplicate"
+  | "dangling"
+  | "foreignLink"
+  | "misdirected"
+  | "unreadable";
 
 export interface ScannedInstance {
   agentId: string;
@@ -239,11 +245,32 @@ export interface SkillSummary {
 // ===========================================================================
 
 /** 目标位置已被真实目录占用时的处理策略 */
-export type ConflictPolicy = "skip" | "backupAndReplace" | "abort";
+export type ConflictPolicy = "skip" | "abort";
 
 /** 单次操作实际做了什么 */
 export type LinkAction =
-  "enabled" | "disabled" | "alreadyInState" | "skipped" | "failed";
+  "enabled" | "disabled" | "alreadyInState" | "skipped" | "failed" | "notRun";
+
+export interface LinkChange {
+  skillDirName: string;
+  agentId: string;
+  enabled: boolean;
+}
+export interface ConflictSide {
+  path: string;
+  files: number;
+  modified: number;
+  manifest: string | null;
+}
+export interface ConflictPreview {
+  revision: string;
+  backupPath: string;
+  central: ConflictSide;
+  local: ConflictSide;
+  changed: string[];
+  centralOnly: string[];
+  localOnly: string[];
+}
 
 export interface LinkResult {
   skillId: string;
@@ -263,7 +290,10 @@ export type LinkState =
   | "dangling"
   | "conflict"
   | "foreignLink"
-  | "foreignSymlink";
+  | "foreignSymlink"
+  | "misdirected"
+  | "unreadable"
+  | "external";
 
 export interface LinkCell {
   skillId: string;
@@ -271,6 +301,7 @@ export interface LinkCell {
   state: LinkState;
   linkPath: string;
   targetPath: string | null;
+  expectedTargetPath: string;
 }
 
 export interface MatrixAgent {
@@ -294,6 +325,9 @@ export interface MatrixSummary {
   conflict: number;
   foreignLink: number;
   foreignSymlink: number;
+  misdirected: number;
+  unreadable: number;
+  external: number;
 }
 
 // ===========================================================================

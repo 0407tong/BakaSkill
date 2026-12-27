@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Tooltip } from "@/components/ui/Tooltip";
 import "@/lib/monaco"; // 必须在使用 Editor 之前引入：配置本地 Monaco 与 worker
 import { useSaveSkillFile, useSkillFile } from "@/lib/queries";
+import { useWorkspace, requestLeave } from "@/store/workspace";
 import { useIsDark } from "@/lib/theme";
 
 export interface SkillEditorProps {
@@ -29,16 +30,18 @@ export function SkillEditor({ dirPath, className }: SkillEditorProps) {
   const { data: file, isPending, isError, error } = useSkillFile(dirPath);
   const save = useSaveSkillFile();
 
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState<string | null>(null);
-
-  // 切换 Skill 时重置编辑态由父组件通过 key 触发组件重挂载完成，
-  // 不在这里用 effect 同步 setState——那会引发级联渲染
-  // （eslint react-hooks 规则会直接报错）。
-
+  const draft = useWorkspace((s) =>
+    s.draft?.dirPath === dirPath ? s.draft.content : null,
+  );
+  const [editing, setEditing] = useState(draft !== null);
   const original = file?.content ?? "";
   const current = draft ?? original;
-  const dirty = draft !== null && draft !== original;
+  const dirty = draft !== null;
+  const setDraft = (content: string | null) =>
+    useWorkspace.setState({
+      draft:
+        content === null || content === original ? null : { dirPath, content },
+    });
 
   if (isPending) {
     return (
@@ -82,10 +85,7 @@ export function SkillEditor({ dirPath, className }: SkillEditorProps) {
                   variant="ghost"
                   size="icon-sm"
                   aria-label="放弃修改"
-                  onClick={() => {
-                    setDraft(null);
-                    setEditing(false);
-                  }}
+                  onClick={() => requestLeave(() => setEditing(false))}
                 >
                   <X className="size-3.5" />
                 </Button>
@@ -93,7 +93,17 @@ export function SkillEditor({ dirPath, className }: SkillEditorProps) {
               <Button
                 size="sm"
                 disabled={!dirty || save.isPending}
-                onClick={() => save.mutate({ dirPath, content: current })}
+                onClick={() =>
+                  save.mutate(
+                    { dirPath, content: current },
+                    {
+                      onSuccess: () => {
+                        if (useWorkspace.getState().draft?.content === current)
+                          setDraft(null);
+                      },
+                    },
+                  )
+                }
               >
                 {save.isPending ? (
                   <Loader2 className="size-3.5 animate-spin" />
@@ -127,6 +137,7 @@ export function SkillEditor({ dirPath, className }: SkillEditorProps) {
             value={current}
             onChange={(value) => setDraft(value ?? "")}
             options={{
+              readOnly: save.isPending,
               fontSize: 12.5,
               minimap: { enabled: false },
               lineNumbers: "on",

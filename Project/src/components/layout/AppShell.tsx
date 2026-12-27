@@ -1,5 +1,12 @@
-import { useCallback, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useState,
+  useEffect,
+  useRef,
+  type ReactNode,
+} from "react";
 import { Group, Panel, Separator, type Layout } from "react-resizable-panels";
+import { closePanel } from "@/store/workspace";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { TopBar } from "@/components/layout/TopBar";
 import { DetailPanel } from "@/components/layout/DetailPanel";
@@ -78,6 +85,31 @@ export interface AppShellProps {
  */
 export function AppShell({ children, banner }: AppShellProps) {
   const detailPanelOpen = useViewStore((s) => s.detailPanelOpen);
+  const work = useRef<HTMLDivElement>(null);
+  const [drawer, setDrawer] = useState(false);
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setDrawer(entry.contentRect.width < 1016);
+    });
+    if (work.current) observer.observe(work.current);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    if (!detailPanelOpen) return;
+    const escape = (e: KeyboardEvent) => {
+      if (
+        e.key === "Escape" &&
+        !e.defaultPrevented &&
+        !document.querySelector(
+          "[role=dialog], details[open] > summary[aria-label='视图设置']",
+        ) &&
+        !(e.target as HTMLElement)?.closest?.(".monaco-editor")
+      )
+        closePanel();
+    };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [detailPanelOpen]);
 
   /**
    * 初始布局只读一次，**不进 state**。
@@ -109,47 +141,56 @@ export function AppShell({ children, banner }: AppShellProps) {
       <TopBar />
       {banner}
 
-      <div className="flex min-h-0 flex-1 gap-4 p-4">
+      <div className="flex min-h-0 flex-1">
         <Sidebar />
 
-        <Group
-          orientation="horizontal"
-          className="min-h-0 min-w-0 flex-1"
-          defaultLayout={initialLayout}
-          onLayoutChanged={handleLayoutChanged}
-        >
-          <Panel
-            id="main"
-            minSize={`${MAIN_PANEL_MIN_PCT}%`}
-            className="flex min-w-0 flex-col overflow-hidden"
+        <div ref={work} className="relative flex min-w-0 flex-1">
+          <Group
+            orientation="horizontal"
+            className="min-h-0 min-w-0 flex-1"
+            defaultLayout={initialLayout}
+            onLayoutChanged={handleLayoutChanged}
           >
-            <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
-              {children}
-            </main>
-          </Panel>
+            <Panel
+              id="main"
+              minSize={
+                detailPanelOpen && !drawer ? 680 : `${MAIN_PANEL_MIN_PCT}%`
+              }
+              className="flex min-w-0 flex-col overflow-hidden"
+            >
+              <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                {children}
+              </main>
+            </Panel>
 
-          {detailPanelOpen ? (
-            <>
-              {/* 悬停时显示分隔线和拖拽手柄。 */}
-              <Separator
-                className="group relative flex w-3 shrink-0 cursor-col-resize items-center justify-center bg-transparent"
-                aria-label="调整详情面板宽度"
-              >
-                <span className="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-transparent transition-colors group-hover:bg-accent/70" />
-                <span className="pointer-events-none z-10 h-8 w-1 rounded-full bg-border-strong opacity-0 transition-opacity group-hover:opacity-100" />
-              </Separator>
-              <Panel
-                id="detail"
-                defaultSize={`${DETAIL_PANEL_DEFAULT_PCT}%`}
-                minSize={DETAIL_PANEL_MIN_PX}
-                maxSize={`${DETAIL_PANEL_MAX_PCT}%`}
-                className="min-w-0 overflow-hidden"
-              >
-                <DetailPanel />
-              </Panel>
-            </>
-          ) : null}
-        </Group>
+            {detailPanelOpen && !drawer ? (
+              <>
+                {/* 悬停时显示分隔线和拖拽手柄。 */}
+                <Separator
+                  className="group relative flex w-px shrink-0 cursor-col-resize items-center justify-center bg-transparent"
+                  aria-label="调整详情面板宽度"
+                >
+                  <span className="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-transparent transition-colors group-hover:bg-accent/70" />
+                  <span className="pointer-events-none z-10 h-8 w-1 rounded-full bg-border-strong opacity-0 transition-opacity group-hover:opacity-100" />
+                </Separator>
+                <Panel
+                  id="detail"
+                  defaultSize={`${DETAIL_PANEL_DEFAULT_PCT}%`}
+                  minSize={DETAIL_PANEL_MIN_PX}
+                  maxSize={`${DETAIL_PANEL_MAX_PCT}%`}
+                  className="min-w-0 overflow-hidden"
+                >
+                  <DetailPanel />
+                </Panel>
+              </>
+            ) : null}
+          </Group>
+          {drawer && detailPanelOpen && (
+            <div className="absolute inset-y-0 right-0 z-20 w-[min(410px,88%)] border-l border-border shadow-[-10px_0_25px_#1524491c]">
+              <DetailPanel />
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

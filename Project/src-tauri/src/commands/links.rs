@@ -56,6 +56,9 @@ pub struct MatrixSummary {
     pub conflict: usize,
     pub foreign_link: usize,
     pub foreign_symlink: usize,
+    pub external: usize,
+    pub misdirected: usize,
+    pub unreadable: usize,
 }
 
 /// 只有还存在于中央库或某个 Agent 中的 Skill 才值得出现在矩阵里
@@ -123,6 +126,9 @@ pub fn link_matrix() -> AppResult<LinkMatrix> {
                 LinkState::Conflict => summary.conflict += 1,
                 LinkState::ForeignLink => summary.foreign_link += 1,
                 LinkState::ForeignSymlink => summary.foreign_symlink += 1,
+                LinkState::External => summary.external += 1,
+                LinkState::Misdirected => summary.misdirected += 1,
+                LinkState::Unreadable => summary.unreadable += 1,
             }
             cells.push(cell);
         }
@@ -284,6 +290,157 @@ fn apply_links(
     Ok(results)
 }
 
+#[derive(serde::Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Change {
+    pub skill_dir_name: String,
+    pub agent_id: String,
+    pub enabled: bool,
+}
+
+#[tauri::command(async)]
+pub fn link_apply_changes(
+    library_path: String,
+    changes: Vec<Change>,
+) -> AppResult<Vec<LinkResult>> {
+    let root =
+        resolve_central_root()?.ok_or_else(|| AppError::Config("尚未设置中央库。".into()))?;
+    if !crate::platform::link::paths_equal(&root, std::path::Path::new(&library_path))
+        || changes.is_empty()
+    {
+        return Err(AppError::Config(
+            "中央库已切换或没有选中目标，请重新检查。".into(),
+        ));
+    }
+    let agents = crate::commands::agents::agents_detect()?;
+    apply_changes(&root, &agents, &changes)
+}
+
+fn apply_changes(
+    root: &std::path::Path,
+    agents: &[AgentDetection],
+    changes: &[Change],
+) -> AppResult<Vec<LinkResult>> {
+    use links::LinkAction;
+    let mut seen = std::collections::HashSet::new();
+    for c in changes {
+        crate::library::validate_skill_dir_name(&c.skill_dir_name)?;
+        if !seen.insert((&c.agent_id, c.skill_dir_name.to_lowercase())) {
+            return Err(AppError::Config("同一入口不能重复提交。".into()));
+        }
+    }
+    let mut offline = false;
+    let mut results = Vec::with_capacity(changes.len());
+    let skills = crate::library::skills_dir(root);
+    for c in changes {
+        let name = &c.skill_dir_name;
+        let id = &c.agent_id;
+        let dir = agents
+            .iter()
+            .find(|a| a.id == *id && a.enabled && a.status == AgentStatus::Detected)
+            .and_then(|a| a.skill_dir.as_ref())
+            .map(PathBuf::from);
+        let issue = |action: LinkAction, msg: &str| LinkResult {
+            skill_id: name.clone(),
+            agent_id: id.clone(),
+            action,
+            link_path: dir
+                .as_ref()
+                .map(|p| p.join(name).display().to_string())
+                .unwrap_or_default(),
+            target_path: skills.join(name).display().to_string(),
+            error_kind: None,
+            message: Some(msg.into()),
+        };
+        offline |= !skills.is_dir();
+        if offline {
+            results.push(issue(
+                LinkAction::NotRun,
+                "中央库不可访问，后续操作已停止。",
+            ));
+            continue;
+        }
+        let Some(dir) = dir.as_ref().filter(|p| p.is_dir()) else {
+            results.push(issue(LinkAction::NotRun, "Agent 目录未就绪，请检查设置。"));
+            continue;
+        };
+        let before = links::inspect(root, id, dir, name, name);
+        if !matches!(before.state, LinkState::Valid | LinkState::Absent) {
+            results.push(issue(
+                LinkAction::Skipped,
+                match before.state {
+                    LinkState::Conflict => "同名目录占用，请核对差异。",
+                    LinkState::Unreadable => "无法读取入口，已保留现状。",
+                    _ => "该入口需要人工核对，未做修改。",
+                },
+            ));
+            continue;
+        }
+        let result = if c.enabled {
+            links::enable(root, id, dir, name, name, ConflictPolicy::Skip)
+        } else {
+            links::disable(root, id, dir, name, name)
+        };
+        let expected = if c.enabled {
+            LinkState::Valid
+        } else {
+            LinkState::Absent
+        };
+        if matches!(
+            result.action,
+            LinkAction::Enabled | LinkAction::Disabled | LinkAction::AlreadyInState
+        ) && links::inspect(root, id, dir, name, name).state != expected
+        {
+            results.push(issue(
+                LinkAction::Failed,
+                "操作后校验不符，请重新检查入口。",
+            ));
+        } else {
+            results.push(result);
+        }
+    }
+    Ok(results)
+}
+
+fn conflict_paths(id: &str) -> AppResult<(PathBuf, PathBuf, Vec<PathBuf>)> {
+    let root =
+        resolve_central_root()?.ok_or_else(|| AppError::Config("尚未设置中央库。".into()))?;
+    let agents = crate::commands::agents::agents_detect()?;
+    let agent = agents
+        .iter()
+        .find(|a| a.id == id && a.enabled && a.status == AgentStatus::Detected)
+        .and_then(|a| a.skill_dir.as_ref())
+        .map(PathBuf::from)
+        .ok_or_else(|| AppError::Config("目标 Agent 未就绪。".into()))?;
+    let mut protected: Vec<_> = agents
+        .iter()
+        .filter_map(|a| a.skill_dir.as_ref())
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir())
+        .collect();
+    protected.push(crate::library::skills_dir(&root));
+    Ok((root, agent, protected))
+}
+
+#[tauri::command(async)]
+pub fn link_conflict_preview(
+    agent_id: String,
+    skill_dir_name: String,
+) -> AppResult<links::conflict::Preview> {
+    let (root, agent, _) = conflict_paths(&agent_id)?;
+    links::conflict::preview(&root, &agent, &skill_dir_name)
+}
+
+#[tauri::command(async)]
+pub fn link_conflict_apply(
+    agent_id: String,
+    skill_dir_name: String,
+    revision: String,
+) -> AppResult<String> {
+    let (root, agent, protected) = conflict_paths(&agent_id)?;
+    links::conflict::apply(&root, &agent, &skill_dir_name, &revision, &protected)
+}
+
 /// 把 Agent 目录中的一个真实 Skill 目录纳入中央库，
 /// 并在原位置建立指向它的链接。
 ///
@@ -390,6 +547,50 @@ fn batch_checks_every_name_and_agent_before_writing() {
         }]
     )
     .is_err());
+}
+
+#[test]
+fn independent_changes_are_verified_and_offline_tasks_are_not_run() {
+    use links::LinkAction;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("library");
+    let agent_dir = tmp.path().join("agent");
+    std::fs::create_dir_all(agent_dir.join("conflict")).unwrap();
+    let agents = [AgentDetection {
+        id: "test".into(),
+        display_name: "Test".into(),
+        icon: None,
+        status: AgentStatus::Detected,
+        skill_dir: Some(agent_dir.display().to_string()),
+        detected_by: vec![],
+        is_user_override: false,
+        is_custom: true,
+        enabled: true,
+        notes: None,
+        docs_url: None,
+    }];
+    let mut changes: Vec<_> = ["conflict", "ok"]
+        .iter()
+        .map(|name| Change {
+            agent_id: "test".into(),
+            skill_dir_name: name.to_string(),
+            enabled: true,
+        })
+        .collect();
+    let offline = apply_changes(&root, &agents, &changes).unwrap();
+    assert!(offline.iter().all(|r| r.action == LinkAction::NotRun));
+    for c in &changes {
+        std::fs::create_dir_all(root.join("skills").join(&c.skill_dir_name)).unwrap();
+    }
+    let results = apply_changes(&root, &agents, &changes).unwrap();
+    assert_eq!(results[0].action, LinkAction::Skipped);
+    assert_eq!(results[1].action, LinkAction::Enabled);
+    changes[1].enabled = false;
+    assert_eq!(
+        apply_changes(&root, &agents, &changes).unwrap()[1].action,
+        LinkAction::Disabled
+    );
+    assert!(agent_dir.join("conflict").is_dir());
 }
 
 fn now_millis() -> i64 {

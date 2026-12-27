@@ -15,6 +15,8 @@
 //!
 //! 「真实目录」那一行是红线：禁用操作永远不会碰它。
 
+pub mod conflict;
+
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -30,8 +32,6 @@ pub enum ConflictPolicy {
     /// 跳过并提示用户（默认）。**不静默覆盖用户的数据。**
     #[default]
     Skip,
-    /// 把占位目录重命名为 `<name>.bak.<时间戳>` 后再建链接
-    BackupAndReplace,
     /// 直接放弃本次操作
     Abort,
 }
@@ -50,6 +50,7 @@ pub enum LinkAction {
     Skipped,
     /// 执行失败
     Failed,
+    NotRun,
 }
 
 /// 单个「Skill × Agent」的操作结果
@@ -127,6 +128,9 @@ pub enum LinkState {
     ForeignLink,
     /// 是符号链接（本项目不代管）
     ForeignSymlink,
+    External,
+    Misdirected,
+    Unreadable,
 }
 
 /// 矩阵中的一个单元格
@@ -138,6 +142,7 @@ pub struct LinkCell {
     pub state: LinkState,
     pub link_path: String,
     pub target_path: Option<String>,
+    pub expected_target_path: String,
 }
 
 /// 计算某个 Skill 在某个 Agent 中的预期链接位置与目标位置
@@ -172,20 +177,36 @@ pub fn inspect(
     let mut actual_target = None;
     let state = match link::classify(&link_path) {
         Ok(LinkKind::Missing) => LinkState::Absent,
-        Ok(LinkKind::NotALink) | Err(_) => LinkState::Conflict,
+        Err(_) => LinkState::Unreadable,
+        Ok(LinkKind::NotALink) => match target.try_exists() {
+            Ok(false) if link_path.is_dir() => LinkState::External,
+            Ok(_) => LinkState::Conflict,
+            Err(_) => LinkState::Unreadable,
+        },
         Ok(LinkKind::SymlinkDir | LinkKind::SymlinkFile) => {
             actual_target = std::fs::read_link(&link_path).ok();
-            LinkState::ForeignSymlink
+            if actual_target.is_some() {
+                LinkState::ForeignSymlink
+            } else {
+                LinkState::Unreadable
+            }
         }
         Ok(LinkKind::Junction) => {
             actual_target = link::junction_target(&link_path).ok().flatten();
             match actual_target.as_deref() {
+                None => LinkState::Unreadable,
                 Some(actual) if link::paths_equal(actual, &target) => {
-                    if actual.is_dir() {
-                        LinkState::Valid
-                    } else {
-                        LinkState::Dangling
+                    match std::fs::metadata(actual) {
+                        Ok(meta) if meta.is_dir() => LinkState::Valid,
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => LinkState::Dangling,
+                        _ => LinkState::Unreadable,
                     }
+                }
+                Some(actual)
+                    if Path::new(&normalize(actual))
+                        .starts_with(normalize(&library::skills_dir(central_root))) =>
+                {
+                    LinkState::Misdirected
                 }
                 _ => LinkState::ForeignLink,
             }
@@ -197,6 +218,7 @@ pub fn inspect(
         agent_id: agent_id.to_string(),
         state,
         link_path: link_path.display().to_string(),
+        expected_target_path: target.display().to_string(),
         target_path: actual_target.map(|p| p.display().to_string()),
     }
 }
@@ -235,20 +257,23 @@ pub fn enable(
         LinkKind::Junction => {
             match link::junction_target(&link_path) {
                 Ok(Some(actual)) if link::paths_equal(&actual, &target) => {
-                    if actual.exists() {
-                        // 已启用，幂等
-                        return LinkResult::ok(
+                    // 不把无法读取的目标当成可以重建的断链。
+                    return match std::fs::metadata(&actual) {
+                        Ok(meta) if meta.is_dir() => LinkResult::ok(
                             skill_id,
                             agent_id,
                             &link_path,
                             &target,
                             LinkAction::AlreadyInState,
-                        );
-                    }
-                    // 断链：清掉重建
-                    if let Err(err) = link::delete_junction(&link_path) {
-                        return LinkResult::from_error(skill_id, agent_id, &link_path, &err);
-                    }
+                        ),
+                        _ => LinkResult::skipped(
+                            skill_id,
+                            agent_id,
+                            &link_path,
+                            &target,
+                            "无法确认目标可用，已保留原链接。",
+                        ),
+                    };
                 }
                 Ok(Some(actual)) => {
                     return LinkResult::skipped(
@@ -298,22 +323,6 @@ pub fn enable(
                         &link_path,
                         &target,
                         "该位置已存在同名目录（不是链接）。已跳过，未改动该目录。",
-                    );
-                }
-                ConflictPolicy::BackupAndReplace => {
-                    let backup = backup_path(&link_path);
-                    if let Err(err) = std::fs::rename(&link_path, &backup) {
-                        return LinkResult::from_error(
-                            skill_id,
-                            agent_id,
-                            &link_path,
-                            &AppError::from_io("备份占位目录失败", err),
-                        );
-                    }
-                    tracing::warn!(
-                        from = %link_path.display(),
-                        to = %backup.display(),
-                        "冲突目录已重命名备份"
                     );
                 }
             }
@@ -617,6 +626,9 @@ pub fn persist_states(root: &Path, cells: &[LinkCell]) -> usize {
             LinkState::Conflict => "conflict",
             LinkState::ForeignLink => "foreign_link",
             LinkState::ForeignSymlink => "foreign_symlink",
+            LinkState::External => "external",
+            LinkState::Misdirected => "misdirected",
+            LinkState::Unreadable => "unreadable",
         };
 
         let ok = tx
@@ -832,19 +844,6 @@ pub fn relocate(
     })
 }
 
-/// 为冲突目录生成备份名：`<name>.bak.<时间戳>`
-fn backup_path(link_path: &Path) -> PathBuf {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let name = link_path
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| "skill".to_string());
-    link_path.with_file_name(format!("{name}.bak.{stamp}"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -961,37 +960,6 @@ mod tests {
         assert_eq!(r.action, LinkAction::Skipped);
         assert!(occupied.join("user-data.txt").is_file(), "用户数据被动了");
         assert!(!link::is_junction(&occupied));
-    }
-
-    #[test]
-    fn backup_and_replace_preserves_user_directory() {
-        let f = setup();
-        add_central_skill(&f, "pdf-tools");
-
-        let occupied = f.agent_dir.join("pdf-tools");
-        std::fs::create_dir_all(&occupied).unwrap();
-        std::fs::write(occupied.join("user-data.txt"), "用户自己的数据").unwrap();
-
-        let r = enable(
-            &f.central,
-            "a",
-            &f.agent_dir,
-            "pdf-tools",
-            "pdf-tools",
-            ConflictPolicy::BackupAndReplace,
-        );
-
-        assert_eq!(r.action, LinkAction::Enabled, "{:?}", r.message);
-        assert!(link::is_junction(&occupied), "应已建为链接");
-
-        // 原内容必须还在某个 .bak 目录里
-        let backup = std::fs::read_dir(&f.agent_dir)
-            .unwrap()
-            .filter_map(Result::ok)
-            .map(|e| e.path())
-            .find(|p| p.file_name().unwrap().to_string_lossy().contains(".bak."))
-            .expect("未生成备份目录");
-        assert!(backup.join("user-data.txt").is_file(), "用户数据丢失");
     }
 
     #[test]
@@ -1148,8 +1116,12 @@ mod tests {
         assert_eq!(cell.state, LinkState::Valid);
         assert!(cell.target_path.is_some());
 
-        // 冲突（真实目录）
         std::fs::create_dir_all(f.agent_dir.join("occupied")).unwrap();
+        assert_eq!(
+            inspect(&f.central, "a", &f.agent_dir, "occupied", "occupied").state,
+            LinkState::External
+        );
+        add_central_skill(&f, "occupied");
         let cell = inspect(&f.central, "a", &f.agent_dir, "occupied", "occupied");
         assert_eq!(cell.state, LinkState::Conflict);
 
@@ -1332,7 +1304,14 @@ mod tests {
             std::fs::create_dir_all(&target).unwrap();
             link::create_junction(&target, &path).unwrap();
             let cell = inspect(&f.central, "a", &f.agent_dir, "mine", "mine");
-            assert_eq!(cell.state, LinkState::ForeignLink);
+            assert_eq!(
+                cell.state,
+                if target.ends_with("other") {
+                    LinkState::Misdirected
+                } else {
+                    LinkState::ForeignLink
+                }
+            );
             assert!(link::paths_equal(
                 Path::new(&cell.target_path.unwrap()),
                 &target

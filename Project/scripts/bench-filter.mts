@@ -53,7 +53,9 @@ function time(label: string, iterations: number, fn: () => void) {
 }
 
 const COUNT = 1000;
-const skills = makeSkills(COUNT) as never[];
+const dataset = makeSkills(COUNT);
+const skills = dataset as never[];
+if (applyFilters(skills,{search:"perf",sourceFilter:"enabled",sort:"updated"}).skills.length !== dataset.filter(s=>s.managedCount>0).length) throw new Error("启用数与筛选结果不符");
 
 console.log(`数据规模：${COUNT} 条\n`);
 
@@ -74,7 +76,7 @@ results["按描述全文搜索"] = time("按描述全文搜索", 50, () => {
 results["搜索 + 来源筛选"] = time("搜索 + 来源筛选", 50, () => {
   applyFilters(skills, {
     search: "perf",
-    sourceFilter: "central",
+    sourceFilter: "enabled",
     sort: "updated",
   });
 });

@@ -502,57 +502,62 @@ pub const SEARCH_LIMIT: usize = 200;
 /// 命中片段由 `make_snippet` 在 Rust 侧截取，不用 FTS5 的 `snippet()`：
 /// 那个函数只在 `MATCH` 查询下可用。
 pub fn search(root: &Path, keywords: &str, limit: usize) -> AppResult<Vec<SearchHit>> {
-    let needle = keywords.trim();
-    if needle.is_empty() {
+    let mut terms = Vec::new();
+    for (index, part) in keywords.split('"').enumerate() {
+        if index % 2 == 0 {
+            terms.extend(part.split_whitespace());
+        } else if !part.trim().is_empty() {
+            terms.push(part.trim());
+        }
+    }
+    if terms.is_empty() {
         return Ok(Vec::new());
     }
+    if terms.len() > 64 {
+        return Err(AppError::Config("搜索条件过多，请缩短关键词。".into()));
+    }
 
+    // 动态拼接的只有参数序号。词和短语均通过 SQLite 参数绑定。
+    let conditions = (1..=terms.len())
+        .map(|n| {
+            format!(
+                "(f.name LIKE ?{n} ESCAPE '\\' OR f.description LIKE ?{n} ESCAPE '\\'
+          OR f.body LIKE ?{n} ESCAPE '\\' OR s.id LIKE ?{n} ESCAPE '\\'
+          OR EXISTS (SELECT 1 FROM json_each(s.tags_json) WHERE value LIKE ?{n} ESCAPE '\\'))"
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" AND ");
     let conn = open(root)?;
-    let pattern = format!("%{}%", escape_like(needle));
-
+    let sql = format!(
+        "SELECT s.id,f.name,f.description,f.body FROM skills_fts f
+       JOIN skills s ON s.rowid=f.rowid WHERE {conditions} ORDER BY s.id LIMIT {limit}"
+    );
     let mut stmt = conn
-        .prepare(
-            "SELECT f.rowid, f.name, f.description, f.body
-               FROM skills_fts f
-              WHERE f.name        LIKE ?1 ESCAPE '\\'
-                 OR f.description LIKE ?1 ESCAPE '\\'
-                 OR f.body        LIKE ?1 ESCAPE '\\'
-              LIMIT ?2",
-        )
-        .map_err(|err| AppError::Io(format!("准备搜索语句失败：{err}")))?;
-
+        .prepare(&sql)
+        .map_err(|e| AppError::Io(format!("准备搜索语句失败：{e}")))?;
+    let patterns = terms.iter().map(|t| format!("%{}%", escape_like(t)));
     let rows = stmt
-        .query_map(rusqlite::params![pattern, limit as i64], |row| {
+        .query_map(rusqlite::params_from_iter(patterns), |row| {
+            let skill_id: String = row.get(0)?;
             let name: String = row.get(1)?;
             let description: Option<String> = row.get(2)?;
             let body: Option<String> = row.get(3)?;
-            Ok((row.get::<_, i64>(0)?, name, description, body))
+            let snippet = terms
+                .iter()
+                .find_map(|word| make_snippet(body.as_deref().unwrap_or_default(), word))
+                .or_else(|| {
+                    terms.iter().find_map(|word| {
+                        make_snippet(description.as_deref().unwrap_or_default(), word)
+                    })
+                })
+                .unwrap_or(name);
+            Ok(SearchHit { skill_id, snippet })
         })
-        .map_err(|err| AppError::Io(format!("执行搜索失败：{err}")))?;
-
-    let mut hits = Vec::new();
-    for row in rows.filter_map(Result::ok) {
-        let (rowid, name, description, body) = row;
-        let body = body.unwrap_or_default();
-
-        // 片段优先取正文：用户在正文里搜到东西，最需要看到的是那一句上下文。
-        // 正文里没有（说明命中的是名称/描述）才退回描述、最后退回名称。
-        let snippet = make_snippet(&body, needle)
-            .or_else(|| description.as_deref().and_then(|d| make_snippet(d, needle)))
-            .unwrap_or_else(|| make_snippet(&name, needle).unwrap_or_else(|| name.clone()));
-
-        // 前端按 id 关联，因此这里必须把 rowid 换回 skill id
-        let skill_id: String = conn
-            .query_row(
-                "SELECT id FROM skills WHERE rowid = ?1",
-                rusqlite::params![rowid],
-                |r| r.get(0),
-            )
-            .map_err(|err| AppError::Io(format!("读取命中项失败：{err}")))?;
-
-        hits.push(SearchHit { skill_id, snippet });
-    }
-
+        .map_err(|e| AppError::Io(format!("执行搜索失败：{e}")))?;
+    let hits = rows
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| AppError::Io(format!("读取搜索结果失败：{e}")))?;
     Ok(hits)
 }
 
@@ -850,6 +855,20 @@ mod tests {
     }
 
     /// 空关键词不该被当成"匹配全部"
+    #[test]
+    fn matches_separate_words_quoted_phrases_and_tags() {
+        let (_dir, root) = setup_library();
+        add_skill(
+            &root,
+            "a",
+            "---\nname: a\ntags: [开发]\ndescription: review the code\n---\nexamples\n",
+        );
+        rebuild(&root).unwrap();
+        assert_eq!(search_in(&root, "review code").len(), 1);
+        assert!(search_in(&root, "\"review code\"").is_empty());
+        assert_eq!(search_in(&root, "开发 \"the code\" examples").len(), 1);
+    }
+
     #[test]
     fn search_with_blank_keywords_returns_nothing() {
         let (_dir, root) = setup_library();

@@ -12,24 +12,26 @@
 
 :root {
   color-scheme: light;
-  --sh-paper: #f8f8fd;
+  --rail: #f3f7ff;
+  --detail: #fbfcff;
+  --sh-paper: #f3f6fb;
   --sh-panel: #fff;
-  --sh-tint: #f4f3fb;
+  --sh-tint: #f4f7fc;
   --sh-bg: var(--sh-paper);
   --sh-bg-subtle: var(--sh-tint);
   --sh-surface: var(--sh-panel);
-  --sh-surface-hover: #f7f5ff;
-  --sh-border: #e5e4f0;
-  --sh-border-strong: #c6c2dc;
+  --sh-surface-hover: #eef4ff;
+  --sh-border: #e3e9f2;
+  --sh-border-strong: #bccbe0;
 
-  --sh-fg: #22213d;
-  --sh-fg-muted: #53536e;
-  --sh-fg-subtle: #696984;
-  --sh-accent: #6342d5;
-  --sh-accent-hover: #5030be;
-  --sh-accent-edge: #4528ac;
+  --sh-fg: #192b48;
+  --sh-fg-muted: #42536e;
+  --sh-fg-subtle: #61728a;
+  --sh-accent: #225bdc;
+  --sh-accent-hover: #184bc0;
+  --sh-accent-edge: #194bad;
   --sh-accent-fg: #fff;
-  --sh-accent-subtle: #f0ecff;
+  --sh-accent-subtle: #e6efff;
   --sh-success: #08785f;
   --sh-success-subtle: #dff8ef;
   --sh-warning: #93580a;
@@ -38,27 +40,29 @@
   --sh-danger-subtle: #ffe8eb;
   --sh-info: #305eaf;
   --sh-info-subtle: #e7f0ff;
-  --sh-ring: #8962ff;
+  --sh-ring: #538ce9;
   --sh-shadow: #3527650c;
 }
 
 .dark {
   color-scheme: dark;
-  --sh-paper: #171629;
-  --sh-panel: #23223b;
-  --sh-tint: #2e2d49;
-  --sh-surface-hover: #33304e;
-  --sh-border: #3b3956;
-  --sh-border-strong: #615e80;
+  --rail: #192336;
+  --detail: #172336;
+  --sh-paper: #111b2b;
+  --sh-panel: #1d293d;
+  --sh-tint: #26344a;
+  --sh-surface-hover: #30435d;
+  --sh-border: #334661;
+  --sh-border-strong: #5a7191;
   --sh-fg: #f9f8ff;
   --sh-fg-muted: #cfcee5;
   --sh-fg-subtle: #afaeca;
 
-  --sh-accent: #bdaaff;
-  --sh-accent-hover: #d4c8ff;
-  --sh-accent-edge: #8464e8;
-  --sh-accent-fg: #211640;
-  --sh-accent-subtle: #403463;
+  --sh-accent: #8ab7ff;
+  --sh-accent-hover: #bad8ff;
+  --sh-accent-edge: #5585e5;
+  --sh-accent-fg: #0b2043;
+  --sh-accent-subtle: #243e65;
   --sh-success: #7cedcb;
   --sh-success-subtle: #173f3c;
   --sh-warning: #ffd387;
@@ -190,7 +194,7 @@ html {
   /* 圆角 */
   --radius-xs: 0.375rem;
   --radius-sm: 0.5rem;
-  --radius-md: 0.625rem;
+  --radius-md: 0.5rem;
   --radius-lg: 0.875rem;
   --radius-xl: 1.125rem;
 
@@ -223,6 +227,10 @@ html {
     height: 100%;
   }
 
+  input[type="checkbox"] {
+    accent-color: var(--sh-accent);
+    cursor: pointer;
+  }
   body {
     margin: 0;
     background-color: var(--sh-bg);

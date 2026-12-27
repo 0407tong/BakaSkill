@@ -1,3 +1,4 @@
+import { DraftGuard } from "@/components/layout/DraftGuard";
 import { AppShell } from "@/components/layout/AppShell";
 import { BackgroundLayer } from "@/components/layout/BackgroundLayer";
 import { LibraryHealthBanner } from "@/components/layout/LibraryHealthBanner";
@@ -19,8 +20,10 @@ function ActiveView() {
       return <TagsView />;
     case "mapping":
       return <MappingView />;
+    case "agents":
+    case "backup":
     case "settings":
-      return <SettingsView />;
+      return <SettingsView key={activeView} />;
   }
 }
 
@@ -36,6 +39,7 @@ export default function App() {
       </AppShell>
       {/* 只在「中央库路径未配置」时自动出现，老用户升级不会看到它 */}
       <OnboardingWizard />
+      <DraftGuard />
     </>
   );
 }

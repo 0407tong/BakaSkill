@@ -1,4 +1,6 @@
-import { useMemo } from "react";
+import { needsReview } from "@/lib/skillFilter";
+import { showSkill } from "@/store/workspace";
+import { useMemo, useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -19,7 +21,11 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { EmptyState } from "@/components/EmptyState";
 import { call } from "@/lib/ipc";
 import { toast } from "sonner";
-import { useLinkMatrix, useSetLinkEnabled } from "@/lib/queries";
+import {
+  refreshLibrary,
+  useLinkMatrix,
+  useSetLinkEnabled,
+} from "@/lib/queries";
 import type { LinkCell, LinkMatrix, LinkState } from "@/types/ipc";
 
 /** 每种链接状态的符号、配色与说明 */
@@ -27,6 +33,24 @@ const STATE_META: Record<
   LinkState,
   { symbol: string; icon: React.ElementType; className: string; label: string }
 > = {
+  misdirected: {
+    symbol: "↗",
+    icon: AlertTriangle,
+    className: "text-warning",
+    label: "链接错指",
+  },
+  unreadable: {
+    symbol: "?",
+    icon: AlertTriangle,
+    className: "text-danger",
+    label: "无法读取",
+  },
+  external: {
+    symbol: "◇",
+    icon: Link2,
+    className: "text-info",
+    label: "待纳入",
+  },
   valid: {
     symbol: "●",
     icon: Check,
@@ -82,11 +106,12 @@ export function LinkMappingView() {
   const setEnabled = useSetLinkEnabled();
 
   const data = matrix.data;
+  const [onlyIssues, setOnlyIssues] = useState(false);
 
   const rowsWithProblems = useMemo(
     () =>
       (data?.rows ?? []).filter((row) =>
-        row.cells.some((c) => c.state === "dangling" || c.state === "conflict"),
+        row.cells.some((c) => needsReview(c.state)),
       ),
     [data],
   );
@@ -153,10 +178,10 @@ export function LinkMappingView() {
   }
 
   const { summary } = data;
-  const hasProblems = summary.dangling > 0 || summary.conflict > 0;
+  const hasProblems = rowsWithProblems.length > 0;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-sm">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--sh-panel)]">
       {/* 路径透明化：中央库与各 Agent 技能目录的绝对路径 */}
       <div className="max-h-[32%] shrink-0 space-y-2 overflow-y-auto border-b border-border p-4">
         <PathLine label="中央库" path={data.centralLibraryPath} />
@@ -171,6 +196,14 @@ export function LinkMappingView() {
 
       {/* 概览 + 操作 */}
       <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-3">
+        <label className="flex items-center gap-2 text-xs">
+          <input
+            type="checkbox"
+            checked={onlyIssues}
+            onChange={(e) => setOnlyIssues(e.target.checked)}
+          />
+          只看待处理 ({rowsWithProblems.length})
+        </label>
         <SummaryChip state="valid" count={summary.valid} />
         <SummaryChip state="absent" count={summary.absent} />
         {summary.dangling > 0 ? (
@@ -191,9 +224,7 @@ export function LinkMappingView() {
             <Button
               variant="ghost"
               size="sm"
-              onClick={() =>
-                void queryClient.invalidateQueries({ queryKey: ["links"] })
-              }
+              onClick={() => void refreshLibrary(queryClient)}
               disabled={matrix.isFetching}
             >
               <RefreshCw
@@ -217,8 +248,8 @@ export function LinkMappingView() {
 
       {hasProblems ? (
         <div className="shrink-0 border-b border-border bg-warning-subtle px-4 py-1.5 text-xs text-warning">
-          有 {rowsWithProblems.length} 个 Skill 存在断链或冲突。
-          断链通常意味着中央库被移动过；冲突表示 Agent 目录里有同名真实目录。
+          {rowsWithProblems.length} 个 Skill
+          待处理，点击对应单元格可核对原因与路径。
         </div>
       ) : null}
 
@@ -246,7 +277,7 @@ export function LinkMappingView() {
           <tbody>
             {/* 每行的 sh-row：铺了背景图时表格行也要有自己的底，
                 否则每一行的文字都直接压在插画上（见 globals.css） */}
-            {data.rows.map((row) => (
+            {(onlyIssues ? rowsWithProblems : data.rows).map((row) => (
               <tr key={row.skillId} className="sh-row hover:bg-surface-hover">
                 <td className="border-b border-border px-4 py-2.5">
                   <div className="flex flex-col">
@@ -308,7 +339,9 @@ export function LinkMappingView() {
             </span>
           );
         })}
-        <span className="ml-auto">点击单元格可直接切换该格状态</span>
+        <span className="ml-auto">
+          点击正常入口可启停，点击异常或副本可查看详情
+        </span>
       </div>
     </div>
   );
@@ -358,27 +391,20 @@ function MatrixCell({
 }: MatrixCellProps) {
   const meta = STATE_META[cell.state];
 
-  // 可点击的情形：未链接（去启用）或链接有效（去禁用）。
-  // 断链允许点击重建；冲突/外部链接不代管，点击无意义。
   const clickable =
-    canToggle &&
-    (cell.state === "absent" ||
-      cell.state === "valid" ||
-      cell.state === "dangling");
-
+    canToggle && (cell.state === "absent" || cell.state === "valid");
   const targetEnabled = cell.state !== "valid";
 
   const hint = [
     meta.label,
     `链接位置：${cell.linkPath}`,
-    cell.targetPath ? `目标：${cell.targetPath}` : null,
+    cell.targetPath ? `实际指向：${cell.targetPath}` : null,
+    `预期指向：${cell.expectedTargetPath}`,
     clickable
       ? targetEnabled
         ? "点击启用"
         : "点击禁用（不会删除中央库中的文件）"
-      : canToggle
-        ? "该状态不代为管理"
-        : "该 Skill 不在中央库中",
+      : "点击核对入口",
   ]
     .filter(Boolean)
     .join("\n");
@@ -388,8 +414,16 @@ function MatrixCell({
       <Tooltip label={hint}>
         <button
           type="button"
-          disabled={!clickable || busy}
-          onClick={() => onToggle(targetEnabled)}
+          disabled={busy}
+          onClick={() =>
+            clickable
+              ? onToggle(targetEnabled)
+              : showSkill(
+                  cell.skillId,
+                  cell.agentId,
+                  cell.state === "conflict" ? "review" : "assign",
+                )
+          }
           aria-label={`${dirName} @ ${cell.agentId}：${meta.label}`}
           className={cn(
             "inline-flex size-7 items-center justify-center rounded-sm font-mono text-base transition-colors",
@@ -397,7 +431,7 @@ function MatrixCell({
             cell.state === "valid" && "bg-success-subtle",
             clickable
               ? "cursor-pointer hover:ring-1 hover:ring-accent"
-              : "cursor-help opacity-70",
+              : "cursor-pointer hover:ring-1 hover:ring-accent",
           )}
         >
           {meta.symbol}
@@ -433,6 +467,12 @@ function buildReport(matrix: LinkMatrix): string {
     `- 外部链接/符号链接：${matrix.summary.foreignLink + matrix.summary.foreignSymlink}`,
   );
   lines.push("");
+  lines.push(
+    `- 待纳入：${matrix.summary.external}`,
+    `- 错指：${matrix.summary.misdirected}`,
+    `- 无法读取：${matrix.summary.unreadable}`,
+  );
+  lines.push("");
   lines.push("## 明细");
   lines.push("");
 
@@ -445,12 +485,24 @@ function buildReport(matrix: LinkMatrix): string {
   lines.push(`| ${header.map(() => "---").join(" | ")} |`);
 
   for (const row of matrix.rows) {
-    const cells = row.cells.map((c) => STATE_META[c.state].symbol);
+    const cells = row.cells.map((c) => STATE_META[c.state].label);
     lines.push(
       `| ${row.name} | ${row.inCentralLibrary ? "在库中" : "不在库中"} | ${cells.join(" | ")} |`,
     );
   }
 
+  lines.push("");
+  lines.push("## 入口与目标");
+  for (const row of matrix.rows) {
+    for (const cell of row.cells) {
+      lines.push(
+        `- ${row.name} · ${cell.agentId} · ${STATE_META[cell.state].label}`,
+      );
+      lines.push(`  - 入口 \`${cell.linkPath}\``);
+      lines.push(`  - 实际指向 \`${cell.targetPath ?? "—"}\``);
+      lines.push(`  - 预期指向 \`${cell.expectedTargetPath}\``);
+    }
+  }
   lines.push("");
   lines.push("## 图例");
   lines.push("");

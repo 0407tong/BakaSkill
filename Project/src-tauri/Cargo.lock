@@ -267,6 +267,7 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "sevenz-rust",
+ "sha2 0.10.9",
  "tar",
  "tauri",
  "tauri-build",

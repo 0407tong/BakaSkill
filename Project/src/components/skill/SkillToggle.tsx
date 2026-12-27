@@ -1,213 +1,141 @@
-import { useMemo, useState } from "react";
-import { Loader2 } from "lucide-react";
-
-import { AgentTargetDialog } from "@/components/skill/AgentTargetDialog";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronRight,
+  CircleMinus,
+  GitBranch,
+  FolderInput,
+} from "lucide-react";
 import { Switch } from "@/components/ui/Switch";
-import { Tooltip } from "@/components/ui/Tooltip";
+import { useConfig, useSetLinkEnabled } from "@/lib/queries";
+import { coverage, stateLabel, needsReview } from "@/lib/skillFilter";
+import { navigate, showSkill, useWorkspace } from "@/store/workspace";
 import { cn } from "@/lib/cn";
-import { useSetLinkEnabled } from "@/lib/queries";
-import type { AgentDetection, LinkState, SkillSummary } from "@/types/ipc";
+import type { SkillSummary, LinkCell, AgentDetection } from "@/types/ipc";
 
-export interface SkillToggleProps {
-  skill: SkillSummary;
-  /** 若处于单 Agent 视角，只操作该 Agent */
-  activeAgentId?: string | null;
-  /** 单 Agent 视角下该 Skill 的当前链接状态 */
-  activeAgentState?: LinkState;
-  /** 所有已就绪的 Agent（总览视角下用于弹窗按需选择目标 Agent） */
-  readyAgents?: readonly AgentDetection[];
-  className?: string;
-}
-
-/**
- * Skill 的启停开关。
- *
- * - 选中单个 Agent 时：直接对该 Agent 一键启停；
- * - 总览「全部」视角且存在多个已就绪 Agent 时：点击弹出目标 Agent 选择框，
- *   由用户指定要启停的 Agent，不再强制全量操作。
- */
 export function SkillToggle({
   skill,
-  activeAgentId = null,
-  activeAgentState,
+  cells,
   readyAgents = [],
-  className,
-}: SkillToggleProps) {
-  const setEnabled = useSetLinkEnabled();
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [pickerMode, setPickerMode] = useState<"enable" | "disable">("enable");
-
-  const targetReady = activeAgentId
-    ? readyAgents.some((a) => a.id === activeAgentId)
-    : readyAgents.length > 0;
-  const canToggle = skill.inCentralLibrary && targetReady;
-  const busy = setEnabled.isPending;
-
-  const enabledAgentIds = useMemo(
-    () =>
-      new Set(
-        skill.instances
-          .filter((i) => i.kind === "managed")
-          .map((i) => i.agentId),
-      ),
-    [skill.instances],
+  activeAgentId,
+}: {
+  skill: SkillSummary;
+  cells: LinkCell[];
+  readyAgents?: readonly AgentDetection[];
+  activeAgentId?: string | null;
+}) {
+  const { count, total, issue } = coverage(
+    cells,
+    readyAgents.map((a) => a.id),
   );
-
-  // 默认勾选：启用时勾「尚未启用的」，禁用时勾「已启用的」
-  const initialSelectedIds = useMemo(() => {
-    if (pickerMode === "enable") {
-      const notYet = readyAgents
-        .filter((a) => !enabledAgentIds.has(a.id))
-        .map((a) => a.id);
-      return notYet.length > 0 ? notYet : readyAgents.map((a) => a.id);
-    }
-    const active = readyAgents
-      .filter((a) => enabledAgentIds.has(a.id))
-      .map((a) => a.id);
-    return active.length > 0 ? active : readyAgents.map((a) => a.id);
-  }, [pickerMode, readyAgents, enabledAgentIds]);
-
-  // 单 Agent 模式下的状态判定
-  if (activeAgentId) {
-    const isEnabled = activeAgentState === "valid";
-    const toggleable =
-      canToggle &&
-      (activeAgentState === "valid" ||
-        activeAgentState === "absent" ||
-        activeAgentState === "dangling");
-    const reason = !targetReady
-      ? "请先在设置中创建该 Agent 的技能目录"
-      : !activeAgentState
-        ? "尚未取得链接状态，请重新扫描"
-        : !canToggle
-          ? "尚未纳入中央库，请先在详情中纳入中央库"
-          : !toggleable
-            ? "该位置存在目录冲突或外部链接，请在映射矩阵中处理"
-            : isEnabled
-              ? "在当前 Agent 中禁用"
-              : "在当前 Agent 中启用";
-
-    return (
-      <Tooltip label={busy ? "正在处理…" : reason}>
-        <span
-          className={cn("inline-flex shrink-0 items-center", className)}
-          onClick={(e) => e.stopPropagation()}
-        >
-          {busy ? (
-            <Loader2 className="size-4 animate-spin text-fg-subtle" />
-          ) : (
-            <Switch
-              size="sm"
-              checked={isEnabled}
-              disabled={!toggleable}
-              aria-label={reason}
-              onCheckedChange={(checked) =>
-                setEnabled.mutate({
-                  skillDirName: skill.dirName,
-                  agentIds: [activeAgentId],
-                  enabled: checked,
-                })
-              }
-            />
-          )}
-        </span>
-      </Tooltip>
+  const active = activeAgentId
+    ? cells.find((c) => c.agentId === activeAgentId)
+    : null;
+  const problem = activeAgentId
+    ? active && needsReview(active.state)
+      ? active
+      : null
+    : issue;
+  const malformed = skill.instances.some(
+    (i) => i.parseError && (!activeAgentId || i.agentId === activeAgentId),
+  );
+  const local = !skill.inCentralLibrary;
+  const single = !!activeAgentId;
+  const on = single ? active?.state === "valid" : count > 0;
+  const partial = !single && on && count < total;
+  const unknown = single ? !active : total > 0 && cells.length < total;
+  const status = problem
+    ? stateLabel[problem.state]
+    : malformed
+      ? "解析异常"
+      : local
+        ? "待纳入"
+        : unknown
+          ? "待校验"
+          : partial
+            ? "部分启用"
+            : on
+              ? "已启用"
+              : "未启用";
+  const Icon =
+    problem || malformed
+      ? AlertTriangle
+      : local
+        ? FolderInput
+        : partial
+          ? GitBranch
+          : on
+            ? CheckCircle2
+            : CircleMinus;
+  const toggle = useSetLinkEnabled();
+  const busy = useWorkspace((s) => s.running);
+  const root = useConfig().data?.centralLibraryPath;
+  const open = () =>
+    showSkill(
+      skill.id,
+      problem?.agentId ?? activeAgentId ?? null,
+      problem?.state === "conflict" ? "review" : "assign",
     );
-  }
-
-  // 总览「全部」模式
-  const readyCount = readyAgents.length;
-  const managed = skill.managedCount;
-  const state: "all" | "partial" | "none" =
-    managed === 0
-      ? "none"
-      : readyCount > 0 && managed >= readyCount
-        ? "all"
-        : "partial";
-
-  const nextEnabled = state !== "all";
-  const needPicker = readyCount > 1;
-
-  const reason = !targetReady
-    ? "暂无已就绪的 Agent，请先在设置中配置技能目录"
-    : !canToggle
-      ? "尚未纳入中央库，请先在详情中纳入中央库"
-      : needPicker
-        ? nextEnabled
-          ? "选择要启用的 Agent"
-          : "选择要禁用的 Agent"
-        : nextEnabled
-          ? "启用到已就绪 Agent"
-          : "禁用链接";
-
-  const handleToggle = () => {
-    if (!canToggle) return;
-    if (needPicker) {
-      setPickerMode(nextEnabled ? "enable" : "disable");
-      setPickerOpen(true);
-      return;
-    }
-    setEnabled.mutate({
-      skillDirName: skill.dirName,
-      agentIds: readyAgents.map((a) => a.id),
-      enabled: nextEnabled,
-    });
-  };
-
   return (
     <>
-      <Tooltip label={busy ? "正在处理…" : reason}>
-        <span
-          className={cn("inline-flex shrink-0 items-center", className)}
-          onClick={(e) => e.stopPropagation()}
-        >
-          {busy ? (
-            <Loader2 className="size-4 animate-spin text-fg-subtle" />
-          ) : (
-            <Switch
-              size="sm"
-              checked={state !== "none"}
-              disabled={!canToggle}
-              aria-label={reason}
-              aria-checked={state === "partial" ? "mixed" : state === "all"}
-              onCheckedChange={handleToggle}
-              className={cn(state === "partial" && "opacity-65")}
-            />
-          )}
-        </span>
-      </Tooltip>
-
-      {needPicker && pickerOpen ? (
-        <AgentTargetDialog
-          open={pickerOpen}
-          onOpenChange={setPickerOpen}
-          title={
-            pickerMode === "enable"
-              ? `启用「${skill.name}」`
-              : `禁用「${skill.name}」`
-          }
-          description={
-            pickerMode === "enable"
-              ? "选择要接入该 Skill 的 Agent，中央库文件只保留一份。"
-              : "选择要取消接入的 Agent，仅移除链接、不影响中央库原文件。"
-          }
-          confirmLabel={pickerMode === "enable" ? "确认启用" : "确认禁用"}
-          agents={readyAgents}
-          initialSelectedIds={initialSelectedIds}
-          enabledAgentIds={enabledAgentIds}
-          busy={busy}
-          onConfirm={(agentIds) => {
-            setEnabled.mutate(
-              {
+      <button
+        className={cn(
+          "inline-flex items-center justify-center gap-1 text-xs hover:underline",
+          problem || malformed
+            ? "text-warning"
+            : local || partial
+              ? "text-accent"
+              : on
+                ? "text-success"
+                : "text-fg-subtle",
+        )}
+        onClick={open}
+      >
+        <Icon className="size-3.5" />
+        {status}
+      </button>
+      <div className="flex items-center justify-end">
+        {!total ||
+        (single && !readyAgents.some((a) => a.id === activeAgentId)) ? (
+          <button
+            className="text-xs text-accent"
+            onClick={() => navigate("agents")}
+          >
+            配置 Agent
+          </button>
+        ) : local ? (
+          <button className="text-xs text-accent" onClick={open}>
+            {problem ? "查看" : "核对副本"}
+          </button>
+        ) : single && active && ["valid", "absent"].includes(active.state) ? (
+          <Switch
+            size="sm"
+            aria-label={`${on ? "停用" : "启用"} ${skill.name}`}
+            checked={on}
+            disabled={busy || toggle.isPending || !root}
+            onCheckedChange={(enabled) =>
+              toggle.mutate({
                 skillDirName: skill.dirName,
-                agentIds,
-                enabled: pickerMode === "enable",
-              },
-              { onSuccess: () => setPickerOpen(false) },
-            );
-          }}
-        />
-      ) : null}
+                agentIds: [active.agentId],
+                enabled,
+              })
+            }
+          />
+        ) : (
+          <button
+            className="inline-flex items-center gap-1 rounded-sm px-1 py-1.5 text-[13px] font-semibold tabular-nums hover:bg-accent-subtle hover:text-accent"
+            aria-label={
+              unknown
+                ? `${skill.name} · 等待校验`
+                : `${skill.name} · 已启用 ${count}/${total}，调整分配`
+            }
+            onClick={() => showSkill(skill.id, activeAgentId ?? null)}
+          >
+            {single ? "查看" : unknown ? "待校验" : `${count} / ${total}`}
+            <ChevronRight className="size-3.5 text-fg-subtle" />
+          </button>
+        )}
+      </div>
     </>
   );
 }

@@ -195,8 +195,6 @@ export function useSkillSearch(keywords: string, path: string | null) {
     queryFn: () =>
       call<SearchHit[]>("skills_search", { keywords: trimmed, path }),
     enabled: Boolean(trimmed && path && path.trim()),
-    // 输入过程中保留上一次结果，避免结果区反复闪空
-    placeholderData: (prev) => prev,
     staleTime: 30_000,
     retry: 0,
   });
@@ -268,7 +266,10 @@ export function useSaveSkillFile() {
 
 /** 读取链接映射矩阵 */
 export function useLinkMatrix() {
+  const config = useConfig();
+  const scan = useSkillsScan(config.data?.centralLibraryPath ?? null);
   return useQuery({
+    enabled: !!config.data && !scan.isPending,
     queryKey: queryKeys.matrix,
     queryFn: () => call<LinkMatrix>("link_matrix"),
     staleTime: 5_000,

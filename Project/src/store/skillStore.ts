@@ -43,8 +43,8 @@ export const useSkillStore = create<SkillState>()(
       selectedId: null,
       selectedIds: [],
 
-      setSearch: (search) => set({ search, selectedIds: [] }),
-      setSourceFilter: (sourceFilter) => set({ sourceFilter, selectedIds: [] }),
+      setSearch: (search) => set({ search }),
+      setSourceFilter: (sourceFilter) => set({ sourceFilter }),
       setSort: (sort) => set({ sort }),
       select: (selectedId) => set({ selectedId }),
 

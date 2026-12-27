@@ -12,7 +12,7 @@ import {
   XCircle,
 } from "lucide-react";
 
-import assistant from "@/assets/skill-assistant.svg";
+import appIcon from "@/assets/app-icon.png";
 import { Button } from "@/components/ui/Button";
 import {
   Dialog,
@@ -93,7 +93,11 @@ export function OnboardingWizard() {
                   把 Skill 存在中央库，多个 Agent 就能共用同一份文件。
                 </DialogDescription>
               </div>
-              <img src={assistant} alt="" className="w-36 shrink-0" />
+              <img
+                src={appIcon}
+                alt=""
+                className="size-20 shrink-0 rounded-xl shadow-sm"
+              />
             </div>
             <Stepper current={step} />
           </header>
@@ -614,10 +618,15 @@ function EnableStep({
       });
       // 部分失败必须拦住，不能让用户带着"已经好了"的印象离开引导
       const problems = results
-        .filter((r) => r.action === "failed" || r.action === "skipped")
+        .filter(
+          (r) =>
+            r.action === "failed" ||
+            r.action === "skipped" ||
+            r.action === "notRun",
+        )
         .map((r) => `${r.agentId}：${r.message ?? r.errorKind ?? r.action}`);
-      if (!results.length) {
-        setFailed(["未找到可接入的 Agent，请返回上一步确认目录。"]);
+      if (agents.some((id) => !results.some((r) => r.agentId === id))) {
+        setFailed(["部分 Agent 未返回结果，请返回上一步确认目录。"]);
         return;
       }
       if (problems.length > 0) {

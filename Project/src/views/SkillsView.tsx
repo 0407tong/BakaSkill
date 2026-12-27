@@ -6,13 +6,13 @@ import {
   Download,
   FolderCog,
   FolderPlus,
-  Plus,
-  Layers3,
+  ArrowDownWideNarrow,
   Loader2,
   Search,
   WifiOff,
 } from "lucide-react";
 
+import illustration from "@/assets/default-background.png";
 import { EmptyState } from "@/components/EmptyState";
 import { BulkActionBar } from "@/components/skill/BulkActionBar";
 import { SkillGrid } from "@/components/skill/SkillGrid";
@@ -29,9 +29,19 @@ import {
   useSkillSearch,
   useSkillsScan,
 } from "@/lib/queries";
-import { applyFilters, isPureSystemSkill, parseQuery } from "@/lib/skillFilter";
+import {
+  useWorkspace,
+  showReport,
+  showSkill,
+  navigate,
+} from "@/store/workspace";
+import { applyFilters, parseQuery } from "@/lib/skillFilter";
 import { useFileDrop } from "@/lib/useFileDrop";
-import { useSkillStore, type SourceFilter } from "@/store/skillStore";
+import {
+  useSkillStore,
+  type SourceFilter,
+  type SortKey,
+} from "@/store/skillStore";
 import { useViewStore } from "@/store/viewStore";
 import type { AgentDetection, ImportPreview, LinkState } from "@/types/ipc";
 
@@ -51,11 +61,9 @@ function useDebounced<T>(value: T, delay: number): T {
 
 /** 「我的 Skills」主视图：集成独立 Agent 切换行 + 清晰状态分类 + 批量管理 */
 export function SkillsView() {
-  const setActiveView = useViewStore((s) => s.setActiveView);
+  const setActiveView = navigate;
   const viewMode = useViewStore((s) => s.viewMode);
-  const openDetail = useViewStore((s) => s.openDetail);
   const showSystemSkills = useViewStore((s) => s.showSystemSkills);
-  const setShowSystemSkills = useViewStore((s) => s.setShowSystemSkills);
   const selectedAgentId = useViewStore((s) => s.selectedAgentId);
   const setSelectedAgentId = useViewStore((s) => s.setSelectedAgentId);
 
@@ -64,10 +72,15 @@ export function SkillsView() {
   const setSourceFilter = useSkillStore((s) => s.setSourceFilter);
   const sort = useSkillStore((s) => s.sort);
   const selectedId = useSkillStore((s) => s.selectedId);
-  const select = useSkillStore((s) => s.select);
+  const selectedIds = useSkillStore((s) => s.selectedIds);
+  const setSelectedIds = useSkillStore((s) => s.setSelectedIds);
+  const setSort = useSkillStore((s) => s.setSort);
+  const lastReport = useWorkspace((s) => s.report);
   const clearSelection = useSkillStore((s) => s.clearSelection);
 
-  const [importOpen, setImportOpen] = useState(false);
+  const importOpen = useWorkspace((s) => s.importing);
+  const setImportOpen = (importing: boolean) =>
+    useWorkspace.setState({ importing });
   const [presetPreview, setPresetPreview] = useState<ImportPreview | null>(
     null,
   );
@@ -122,24 +135,10 @@ export function SkillsView() {
   );
   const activeAgentId = activeAgent?.id ?? null;
 
-  // 每个 Agent 已启用的 Skill 计数
-  const enabledCountByAgent = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const row of matrix.data?.rows ?? []) {
-      for (const cell of row.cells) {
-        if (row.inCentralLibrary && cell.state === "valid") {
-          map.set(cell.agentId, (map.get(cell.agentId) ?? 0) + 1);
-        }
-      }
-    }
-    return map;
-  }, [matrix.data]);
-
-  const centralCount = useMemo(
-    () => (scan.data?.skills ?? []).filter((s) => s.inCentralLibrary).length,
-    [scan.data],
+  const cells = useMemo(
+    () => new Map(matrix.data?.rows.map((row) => [row.skillId, row.cells])),
+    [matrix.data],
   );
-
   // 选中具体 Agent 时，构建 skillId -> LinkState 映射
   const agentStates = useMemo(() => {
     if (!activeAgentId) return null;
@@ -173,6 +172,7 @@ export function SkillsView() {
         sort,
         showSystemSkills,
         agentId: activeAgentId,
+        cells,
         agentStates,
         fullText,
       }),
@@ -183,6 +183,7 @@ export function SkillsView() {
       sort,
       showSystemSkills,
       activeAgentId,
+      cells,
       agentStates,
       fullText,
     ],
@@ -193,10 +194,21 @@ export function SkillsView() {
     clearSelection();
   };
 
-  const handleSelect = (id: string) => {
-    select(id);
-    openDetail();
-  };
+  const handleSelect = (id: string) => showSkill(id, activeAgentId);
+  const selected = useMemo(() => {
+    const ids = new Set(selectedIds);
+    return visible.filter((s) => ids.has(s.id));
+  }, [selectedIds, visible]);
+  const searching =
+    debouncedKeywords !== parsed.keywords || fullTextQuery.isFetching;
+  useEffect(() => {
+    if (searching || !scan.data || selected.length === selectedIds.length)
+      return;
+    setSelectedIds(selected.map((s) => s.id));
+    toast.info(
+      `已取消勾选 ${selectedIds.length - selected.length} 个不可见的 Skill`,
+    );
+  }, [scan.data, searching, selected, selectedIds, setSelectedIds]);
 
   if (ping.isPending || configLoading) {
     return (
@@ -236,8 +248,7 @@ export function SkillsView() {
               会把 Skill 集中存放在那里，再映射到各个 Agent。
             </p>
             <p className="text-xs text-fg-subtle">
-              未配置中央库时仍可浏览各 Agent 中已有的
-              Skill，但无法进行接入与启停操作。
+              选好位置后即可从本机 Agent 纳入已有 Skill，或从文件导入。
             </p>
           </div>
         }
@@ -276,36 +287,16 @@ export function SkillsView() {
   const report = scan.data;
   if (!report) return null;
 
-  const hiddenSystemCount = showSystemSkills
-    ? 0
-    : report.skills.filter(isPureSystemSkill).length;
-
   const categoryTabs: { id: SourceFilter; label: string; count: number }[] = [
     { id: "all", label: "全部", count: categoryCounts.all },
     { id: "enabled", label: "已启用", count: categoryCounts.enabled },
     { id: "disabled", label: "未启用", count: categoryCounts.disabled },
-    ...(categoryCounts.unmanaged > 0 || sourceFilter === "unmanaged"
-      ? [
-          {
-            id: "unmanaged" as const,
-            label: "未纳管",
-            count: categoryCounts.unmanaged,
-          },
-        ]
-      : []),
-    ...(categoryCounts.abnormal > 0 || sourceFilter === "abnormal"
-      ? [
-          {
-            id: "abnormal" as const,
-            label: "异常",
-            count: categoryCounts.abnormal,
-          },
-        ]
-      : []),
+    { id: "unmanaged", label: "待纳入", count: categoryCounts.unmanaged },
+    { id: "abnormal", label: "待处理", count: categoryCounts.abnormal },
   ];
 
   return (
-    <div className="@container relative flex min-h-0 flex-1 flex-col">
+    <div className="@container relative flex min-h-0 flex-1 flex-col bg-surface">
       {/* 拖拽导入蒙层 */}
       {dragging || previewPaths.isPending ? (
         <div className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center bg-accent-subtle/80 backdrop-blur-[2px]">
@@ -325,233 +316,144 @@ export function SkillsView() {
         </div>
       ) : null}
 
-      <section className="sh-frost mb-3 max-h-[65%] shrink-0 overflow-auto rounded-xl border border-border bg-surface shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3.5 pb-2.5">
-          <h1 className="text-[22px] font-bold tracking-tight">
-            我的 <span className="text-accent">Skills</span>
-          </h1>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setActiveView("settings")}
-            >
-              <FolderCog className="size-4" />
-              管理 Agent
-            </Button>
-            <Button onClick={() => setImportOpen(true)}>
-              <Plus className="size-4" />
-              导入 Skill
-            </Button>
-          </div>
-        </div>
-        {/* 分栏后保留每一个 Agent 入口，避免横向滚动藏住当前选择。 */}
-        <label className="flex items-center gap-3 px-4 pb-3 text-[13px] text-fg-muted @3xl:hidden">
-          <span className="shrink-0">Agent</span>
-          <select
-            aria-label="按 Agent 筛选"
-            value={activeAgentId ?? ""}
-            onChange={(e) => selectAgent(e.target.value || null)}
-            className="h-9 min-w-0 flex-1 rounded-md border border-border bg-bg-subtle px-2 text-fg"
-          >
-            <option value="">全部 Agent</option>
-            {installedAgents.map((agent) => (
-              <option key={agent.id} value={agent.id}>
-                {agent.displayName} ·{" "}
-                {agent.status === "detected"
-                  ? `已启用 ${enabledCountByAgent.get(agent.id) ?? 0}/${centralCount}`
-                  : "待创建目录"}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div
-          className="hidden flex-wrap items-center gap-2 px-4 pb-3 @3xl:flex"
-          role="group"
-          aria-label="按 Agent 筛选"
-        >
-          <button
-            type="button"
-            onClick={() => selectAgent(null)}
-            aria-pressed={activeAgentId === null}
-            className={cn(
-              "flex h-8.5 shrink-0 items-center gap-2 rounded-md border px-3 text-[13px] transition-colors",
-              activeAgentId === null
-                ? "border-accent/40 bg-accent-subtle font-semibold text-accent"
-                : "border-border bg-surface text-fg-muted hover:border-border-strong hover:bg-surface-hover hover:text-fg",
-            )}
-          >
-            <Layers3 className="size-4" />
-            <span>全部 Agent</span>
-          </button>
-
-          {installedAgents.map((agent) => {
-            const selected = agent.id === activeAgentId;
-            const count = enabledCountByAgent.get(agent.id) ?? 0;
-            const ready = agent.status === "detected";
-            return (
-              <button
-                key={agent.id}
-                type="button"
-                onClick={() => selectAgent(agent.id)}
-                aria-pressed={selected}
-                className={cn(
-                  "flex h-8.5 max-w-full items-center gap-2 rounded-md border px-3 text-[13px] transition-colors",
-                  selected
-                    ? "border-accent/40 bg-accent-subtle font-semibold text-accent"
-                    : "border-border bg-surface text-fg-muted hover:border-border-strong hover:bg-surface-hover hover:text-fg",
-                )}
-              >
-                <span
-                  className={cn(
-                    "size-1.5 shrink-0 rounded-full",
-                    ready ? "bg-success" : "bg-warning",
-                  )}
-                />
-                <span className="max-w-52 truncate" title={agent.displayName}>
-                  {agent.displayName}
-                </span>
-                <span
-                  className={cn(
-                    "shrink-0 rounded-sm px-1.5 py-px font-mono text-[11px] tabular-nums",
-                    selected
-                      ? "bg-accent/15 text-accent"
-                      : "bg-bg-subtle text-fg-subtle",
-                  )}
-                >
-                  {ready ? `${count}/${centralCount}` : "待创建"}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-        {matrix.isError && (
-          <div
-            role="alert"
-            className="mx-4 mb-3 rounded-md bg-warning-subtle p-2 text-xs text-warning"
-          >
-            链接状态读取失败。请点击顶栏的重新扫描按钮。
-          </div>
-        )}
-        {/* 若所选 Agent 的技能目录尚未创建，就地给出创建入口 */}
-        {activeAgent && activeAgent.status === "installedNoSkillDir" ? (
-          <div className="mx-4 mb-3 flex flex-wrap items-center gap-2 rounded-md bg-warning-subtle px-3 py-2 text-xs [overflow-wrap:anywhere]">
-            <AlertTriangle className="size-3.5 shrink-0 text-warning" />
-            <span className="text-fg-muted">
-              <strong className="text-fg">{activeAgent.displayName}</strong>{" "}
-              的技能目录尚未创建
-              {activeAgent.skillDir ? (
-                <code className="ml-1.5 rounded-xs bg-surface/80 px-1.5 py-0.5 font-mono text-[11px] text-fg">
-                  {activeAgent.skillDir}
-                </code>
-              ) : null}
-            </span>
-            <div className="ml-auto flex items-center gap-1.5">
-              {activeAgent.skillDir ? (
-                <Button
-                  size="sm"
-                  disabled={createDir.isPending}
-                  onClick={() => createDir.mutate(activeAgent.id)}
-                >
-                  {createDir.isPending ? (
-                    <Loader2 className="size-3.5 animate-spin" />
-                  ) : (
-                    <FolderPlus className="size-3.5" />
-                  )}
-                  一键创建目录
-                </Button>
-              ) : (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => setActiveView("settings")}
-                >
-                  前往设置指定目录
-                </Button>
-              )}
-            </div>
-          </div>
-        ) : null}
-
-        {/* 状态分类条 */}
-        <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-border px-3 py-2 text-xs">
-          <div className="flex flex-wrap items-center gap-1">
-            {categoryTabs.map((tab) => {
-              const active = sourceFilter === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setSourceFilter(tab.id)}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1.5 text-[13px] transition-colors",
-                    active
-                      ? "bg-accent-subtle font-semibold text-accent"
-                      : "text-fg-muted hover:bg-surface-hover hover:text-fg",
-                  )}
-                >
-                  <span>{tab.label}</span>
-                  <span className="font-mono text-xs tabular-nums">
-                    {tab.count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* 解析出来的搜索语法糖标签 */}
-          {[
-            ...parsed.tags.map((t) => `tag:${t}`),
-            ...parsed.agents.map((a) => `agent:${a}`),
-            ...parsed.flags.map((f) => `is:${f}`),
-          ].map((chip) => (
-            <span
-              key={chip}
-              className="max-w-full truncate rounded-sm bg-accent-subtle px-1.5 py-px font-mono text-xs text-accent"
-            >
-              {chip}
-            </span>
-          ))}
-
-          {parsed.malformed.length > 0 ? (
-            <span
-              className="flex min-w-0 items-center gap-1 text-[11px] text-warning [overflow-wrap:anywhere]"
-              title={parsed.malformed.join("\n")}
-            >
-              <AlertTriangle className="size-3" />
-              筛选语法不完整：{parsed.malformed.join("、")}
-            </span>
-          ) : null}
-
-          <div className="ml-auto flex flex-wrap items-center gap-3 text-xs text-fg-subtle">
-            {!showSystemSkills && hiddenSystemCount > 0 ? (
-              <button
-                type="button"
-                onClick={() => setShowSystemSkills(true)}
-                className="text-accent underline-offset-2 hover:underline"
-              >
-                显示 {hiddenSystemCount} 个系统 Skill
-              </button>
-            ) : null}
-            {report.skipped.length > 0 ? (
-              <span
-                className="flex items-center gap-1 text-warning"
-                title={report.skipped.join("\n")}
-              >
-                <AlertTriangle className="size-3" />
-                {report.skipped.length} 项跳过
-              </span>
-            ) : null}
-          </div>
+      <section className="mx-4 flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 border-b border-border text-[13px]">
+        {selected.length > 0 ? (
           <BulkActionBar
-            visible={visible}
+            selected={selected}
+            searching={searching}
             activeAgent={activeAgent}
             readyAgents={readyAgents}
           />
-        </div>
+        ) : (
+          <>
+            <select
+              aria-label="按 Agent 筛选"
+              value={activeAgentId ?? ""}
+              onChange={(e) => selectAgent(e.target.value || null)}
+              className="h-8 max-w-36 rounded-sm border border-border bg-surface px-2 text-xs font-medium"
+            >
+              <option value="">全部 Agent</option>
+              {installedAgents.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.displayName}
+                  {a.status === "detected" ? "" : " · 待配置"}
+                </option>
+              ))}
+            </select>
+            <div className="flex flex-wrap items-center gap-3 @3xl:gap-5">
+              {categoryTabs.map(({ id, label, count }) => (
+                <button
+                  key={id}
+                  aria-pressed={sourceFilter === id}
+                  onClick={() => setSourceFilter(id)}
+                  title={
+                    id === "abnormal"
+                      ? "按 Skill 计数，可能同时在其他 Agent 已启用"
+                      : undefined
+                  }
+                  className={cn(
+                    "flex h-14 items-center gap-1 border-b-2 text-xs @3xl:text-[13px]",
+                    sourceFilter === id
+                      ? "border-accent font-semibold text-accent"
+                      : "border-transparent text-fg-muted hover:text-accent",
+                  )}
+                >
+                  {label}
+                  <span
+                    className={cn(
+                      "tabular-nums",
+                      id === "abnormal" &&
+                        count > 0 &&
+                        "rounded-xs bg-warning-subtle px-1.5 text-warning",
+                    )}
+                  >
+                    {count}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <label
+              title="排序方式"
+              className="relative ml-auto flex h-8 w-8 items-center justify-center rounded-sm text-fg-muted hover:bg-bg-subtle focus-within:ring-2 focus-within:ring-accent"
+            >
+              <ArrowDownWideNarrow className="size-4" />
+              <select
+                aria-label="排序方式"
+                value={sort}
+                onChange={(e) => setSort(e.target.value as SortKey)}
+                className="absolute inset-0 w-full opacity-0"
+              >
+                <option value="name">按名称</option>
+                <option value="updated">按更新时间</option>
+                <option value="managed">按启用数</option>
+              </select>
+            </label>
+          </>
+        )}
       </section>
+      {activeAgent?.status === "installedNoSkillDir" && (
+        <div className="flex items-center gap-2 bg-warning-subtle px-4 py-2 text-xs text-warning">
+          <AlertTriangle className="size-4" />
+          {activeAgent.displayName} 尚未创建技能目录
+          <Button
+            className="ml-auto"
+            size="sm"
+            disabled={createDir.isPending}
+            onClick={() =>
+              activeAgent.skillDir
+                ? createDir.mutate(activeAgent.id)
+                : navigate("agents")
+            }
+          >
+            <FolderPlus className="size-4" />
+            {activeAgent.skillDir ? "创建目录" : "指定目录"}
+          </Button>
+        </div>
+      )}
+      {matrix.isError && (
+        <p
+          role="alert"
+          className="bg-warning-subtle px-4 py-2 text-xs text-warning"
+        >
+          无法读取链接状态，请重新扫描。
+        </p>
+      )}
+      {!!parsed.malformed.length && (
+        <p className="truncate px-4 py-1 text-xs text-warning">
+          筛选语法不完整 · {parsed.malformed.join("、")}
+        </p>
+      )}
+      <div className="mx-4 grid h-10 shrink-0 grid-cols-[16px_minmax(0,1fr)_104px_90px] items-center gap-3 px-1 text-xs text-fg-subtle">
+        <input
+          type="checkbox"
+          className="size-4"
+          ref={(e) => {
+            if (e)
+              e.indeterminate =
+                selected.length > 0 && selected.length < visible.length;
+          }}
+          disabled={searching || !visible.length}
+          aria-label="全选当前结果"
+          checked={visible.length > 0 && selected.length === visible.length}
+          onChange={(e) =>
+            setSelectedIds(e.target.checked ? visible.map((s) => s.id) : [])
+          }
+        />
+        <span>名称与用途</span>
+        <span className="text-center">当前状态</span>
+        <span className="text-right">{activeAgentId ? "启停" : "已启用"}</span>
+      </div>
 
+      {fullTextQuery.data?.length === 200 && (
+        <p className="px-5 py-1 text-xs text-warning">
+          中央库最多显示前 200 条搜索命中，请缩小搜索范围。
+        </p>
+      )}
+      {fullTextQuery.isError && (
+        <p role="alert" className="px-5 py-1 text-xs text-warning">
+          全文索引暂不可用，当前只匹配名称、标签和描述。
+        </p>
+      )}
       <ImportDialog
         open={importOpen}
         onOpenChange={(next) => {
@@ -566,8 +468,21 @@ export function SkillsView() {
         <EmptyState
           icon={<Boxes />}
           title="还没有发现任何 Skill"
+          action={
+            <>
+              <Button onClick={() => setImportOpen(true)}>从文件导入</Button>
+              <Button variant="secondary" onClick={() => navigate("agents")}>
+                检查本机 Agent
+              </Button>
+            </>
+          }
           description={
             <div className="space-y-1">
+              <img
+                src={illustration}
+                alt=""
+                className="mx-auto my-3 h-28 w-52 rounded-lg object-cover object-right dark:brightness-75"
+              />
               <p>中央库与已检测到的 Agent 技能目录中都没有 SKILL.md。</p>
               <p className="text-xs text-fg-subtle">
                 把 Skill 文件夹或压缩包拖进此页面即可导入。
@@ -589,7 +504,7 @@ export function SkillsView() {
           snippets={snippets}
           keywords={parsed.keywords}
           activeAgentId={activeAgentId}
-          agentStates={agentStates}
+          cells={cells}
           readyAgents={readyAgents}
         />
       ) : (
@@ -600,10 +515,34 @@ export function SkillsView() {
           snippets={snippets}
           keywords={parsed.keywords}
           activeAgentId={activeAgentId}
-          agentStates={agentStates}
+          cells={cells}
           readyAgents={readyAgents}
         />
       )}
+      <footer className="flex h-11 shrink-0 items-center gap-3 border-t border-border px-5 text-xs text-fg-subtle">
+        <span>
+          共 {visible.length} 个 Skill · {readyAgents.length} 个 Agent 就绪
+        </span>
+        {report.skipped.length > 0 && (
+          <span title={report.skipped.join("\n")} className="text-warning">
+            跳过 {report.skipped.length} 项
+          </span>
+        )}
+        {lastReport?.root === libraryPath && (
+          <button onClick={showReport} className="text-accent">
+            最近批次 · {lastReport.rows.length} 项
+          </button>
+        )}
+        <span className="ml-auto">
+          {searching
+            ? "正在搜索…"
+            : matrix.isFetching
+              ? "正在校验…"
+              : matrix.data
+                ? `校验于 ${new Date(matrix.data.generatedAt ?? matrix.dataUpdatedAt).toLocaleTimeString("zh-CN")}`
+                : "待校验"}
+        </span>
+      </footer>
     </div>
   );
 }

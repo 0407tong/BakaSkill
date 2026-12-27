@@ -1,4 +1,4 @@
-import type { LinkState, SkillSummary } from "@/types/ipc";
+import type { LinkCell, LinkState, SkillSummary } from "@/types/ipc";
 import type { SortKey, SourceFilter } from "@/store/skillStore";
 
 /** `is:` 语法糖支持的取值 */
@@ -124,7 +124,33 @@ function unquote(value: string): string {
   return trimmed;
 }
 
+export const stateLabel: Record<LinkState, string> = {
+  valid: "已启用",
+  absent: "未启用",
+  conflict: "目录冲突",
+  external: "待纳入",
+  foreignLink: "外部链接",
+  foreignSymlink: "符号链接",
+  misdirected: "链接错指",
+  unreadable: "无法读取",
+  dangling: "断链",
+};
+export const needsReview = (state: LinkState) =>
+  state !== "valid" && state !== "absent" && state !== "external";
+export function coverage(
+  cells: readonly LinkCell[],
+  readyIds: readonly string[],
+) {
+  const ready = new Set(readyIds);
+  const active = cells.filter((c) => ready.has(c.agentId));
+  const count = new Set(
+    active.filter((c) => c.state === "valid").map((c) => c.agentId),
+  ).size;
+  const issue = active.find((c) => needsReview(c.state));
+  return { count, total: ready.size, issue };
+}
 export interface FilterOptions {
+  cells?: ReadonlyMap<string, readonly LinkCell[]>;
   search: string;
   sourceFilter: SourceFilter;
   sort: SortKey;
@@ -225,23 +251,38 @@ export function applyFilters(
   };
   const sorted = filtered.filter((skill) => {
     const state = agentId ? agentStates?.get(skill.id) : undefined;
-    const unmanaged = !skill.inCentralLibrary;
-    const enabled = agentId ? state === "valid" : skill.managedCount > 0;
-    const disabled = !unmanaged && (agentId ? state === "absent" : !enabled);
+    const cells = options.cells?.get(skill.id);
+    const relevant = agentId
+      ? cells?.filter((c) => c.agentId === agentId)
+      : cells;
+    const instances = skill.instances.filter(
+      (i) => !agentId || i.agentId === agentId,
+    );
+    const unmanaged =
+      !skill.inCentralLibrary &&
+      (instances.some((i) => i.kind === "external") ||
+        !!relevant?.some((c) => c.state === "external"));
+    const enabled = agentId
+      ? state === "valid"
+      : (relevant?.some((c) => c.state === "valid") ?? skill.managedCount > 0);
     const abnormal =
-      agentId && !unmanaged
-        ? state === "dangling" ||
-          state === "conflict" ||
-          state === "foreignLink" ||
-          state === "foreignSymlink"
-        : skill.instances.some(
-            (i) =>
-              (!agentId || i.agentId === agentId) &&
-              (i.kind === "dangling" ||
-                i.kind === "externalDuplicate" ||
-                (i.kind === "foreignLink" && !unmanaged)),
-          );
-
+      (agentId && state
+        ? needsReview(state) && !(unmanaged && state === "conflict")
+        : relevant?.some((c) => needsReview(c.state))) ??
+      instances.some((i) =>
+        [
+          "dangling",
+          "externalDuplicate",
+          "foreignLink",
+          "unreadable",
+          "misdirected",
+        ].includes(i.kind),
+      );
+    const disabled =
+      skill.inCentralLibrary &&
+      !enabled &&
+      !abnormal &&
+      (agentId ? state === "absent" : true);
     if (enabled) categoryCounts.enabled++;
     if (disabled) categoryCounts.disabled++;
     if (unmanaged) categoryCounts.unmanaged++;
@@ -274,9 +315,8 @@ export function applyFilters(
 /** 本地子串匹配：名称、描述、id、标签 */
 function matchesLocally(skill: SkillSummary, keywords: string): boolean {
   // 多个关键词按「都要命中」处理，与后端 FTS 的隐式 AND 保持一致
-  return keywords
-    .toLowerCase()
-    .split(/\s+/)
+  return tokenize(keywords.toLowerCase())
+    .map(unquote)
     .filter(Boolean)
     .every(
       (word) =>

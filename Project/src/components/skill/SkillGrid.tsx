@@ -3,7 +3,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 
 import { SkillCard } from "@/components/skill/SkillCard";
 import { useSkillStore } from "@/store/skillStore";
-import type { AgentDetection, LinkState, SkillSummary } from "@/types/ipc";
+import type { AgentDetection, LinkCell, SkillSummary } from "@/types/ipc";
 
 const ROW_GAP = 14;
 /** 首次渲染时的行高估值，真实行高由 measureElement 实测后覆盖 */
@@ -13,6 +13,7 @@ const MIN_COLUMN_WIDTH = 258;
 
 export interface SkillGridProps {
   skills: readonly SkillSummary[];
+  cells: ReadonlyMap<string, LinkCell[]>;
   selectedId: string | null;
   onSelect: (id: string) => void;
   /** 全文搜索命中：skillId -> 正文片段 */
@@ -20,7 +21,6 @@ export interface SkillGridProps {
   /** 用于高亮的关键词 */
   keywords?: string;
   activeAgentId?: string | null;
-  agentStates?: ReadonlyMap<string, LinkState> | null;
   readyAgents?: readonly AgentDetection[];
 }
 
@@ -41,12 +41,12 @@ export interface SkillGridProps {
  */
 export function SkillGrid({
   skills,
+  cells,
   selectedId,
   onSelect,
   snippets,
   keywords,
   activeAgentId,
-  agentStates,
   readyAgents,
 }: SkillGridProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -97,7 +97,7 @@ export function SkillGrid({
   }, [columns]);
 
   return (
-    <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto p-0.5">
+    <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-1">
       <div
         className="relative w-full"
         style={{ height: virtualizer.getTotalSize() }}
@@ -122,6 +122,7 @@ export function SkillGrid({
                 <SkillCard
                   key={skill.id}
                   skill={skill}
+                  cells={cells.get(skill.id) ?? []}
                   selected={skill.id === selectedId}
                   checked={checkedIds.includes(skill.id)}
                   onSelect={onSelect}
@@ -129,7 +130,6 @@ export function SkillGrid({
                   snippet={snippets?.get(skill.id)}
                   keywords={keywords}
                   activeAgentId={activeAgentId}
-                  activeAgentState={agentStates?.get(skill.id)}
                   readyAgents={readyAgents}
                 />
               ))}

@@ -8,7 +8,7 @@ export type ButtonSize = "sm" | "md" | "lg" | "icon" | "icon-sm";
 
 const VARIANT_CLASS: Record<ButtonVariant, string> = {
   primary:
-    "bg-accent text-accent-fg hover:bg-accent-hover shadow-[0_2px_0_var(--sh-accent-edge),0_4px_9px_var(--sh-shadow)] active:translate-y-px active:shadow-none",
+    "bg-accent text-accent-fg hover:bg-accent-hover shadow-sm active:translate-y-px active:shadow-none",
   secondary:
     "bg-surface text-fg border border-border hover:bg-surface-hover hover:border-border-strong shadow-sm",
   ghost: "text-fg-muted hover:bg-surface-hover hover:text-fg",

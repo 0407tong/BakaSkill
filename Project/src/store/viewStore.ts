@@ -2,7 +2,8 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 /** 主内容区的视图。桌面端不使用路由库，由本 store 驱动切换。 */
-export type AppView = "skills" | "tags" | "mapping" | "settings";
+export type AppView =
+  "skills" | "tags" | "mapping" | "settings" | "agents" | "backup";
 
 export type ViewMode = "grid" | "list";
 
@@ -65,7 +66,7 @@ export const useViewStore = create<ViewState>()(
     (set) => ({
       activeView: "skills",
       selectedAgentId: null,
-      viewMode: "grid",
+      viewMode: "list",
       themeMode: "system",
       sidebarCollapsed: false,
       detailPanelOpen: false,

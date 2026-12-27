@@ -7,7 +7,11 @@ interface HighlightProps {
 }
 
 export function Highlight({ text, keywords }: HighlightProps) {
-  const words = keywords.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = keywords
+    .replace(/"/g, " ")
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
 
   if (words.length === 0) return <>{text}</>;
 

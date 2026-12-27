@@ -3,7 +3,7 @@ import { FolderCog } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { GlobalBanner } from "@/components/layout/GlobalBanner";
 import { useConfig, useLibraryStats } from "@/lib/queries";
-import { useViewStore } from "@/store/viewStore";
+import { navigate } from "@/store/workspace";
 
 /**
  * 中央库健康横幅：路径不可达时告知用户，并给出**可执行的**恢复入口。
@@ -19,7 +19,6 @@ export function LibraryHealthBanner() {
   const { data: config } = useConfig();
   const configuredPath = config?.centralLibraryPath ?? null;
   const stats = useLibraryStats(configuredPath);
-  const setActiveView = useViewStore((s) => s.setActiveView);
 
   if (!configuredPath) return null;
 
@@ -42,7 +41,7 @@ export function LibraryHealthBanner() {
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => setActiveView("settings")}
+            onClick={() => navigate("settings")}
           >
             <FolderCog className="size-3.5" />
             重新定位中央库

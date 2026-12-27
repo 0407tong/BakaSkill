@@ -34,6 +34,8 @@ pub enum InstanceKind {
     Dangling,
     /// 是 junction 但目标不在中央库内 —— 外部链接，不代管
     ForeignLink,
+    Misdirected,
+    Unreadable,
 }
 
 /// 扫描到的单个实例
@@ -166,7 +168,11 @@ fn scan_one_agent(
         let dir_name = entry.file_name().to_string_lossy().to_string();
 
         // 跳过重解析点：跟随它会把中央库内容当成 Agent 本地内容重复计数
-        if link::is_junction(&path) {
+        if matches!(
+            link::classify(&path),
+            Ok(link::LinkKind::Junction | link::LinkKind::SymlinkDir | link::LinkKind::SymlinkFile)
+                | Err(_)
+        ) {
             if let Some(instance) =
                 classify_link(agent, &path, &dir_name, None, false, central_root)
             {
@@ -293,26 +299,27 @@ fn classify_link(
     is_system_group: bool,
     central_root: Option<&Path>,
 ) -> Option<ScannedInstance> {
-    let target = link::junction_target(path).ok().flatten();
-    let target_str = target.as_ref().map(|t| t.display().to_string());
-
-    let inside_central = match (&target, central_root) {
-        (Some(t), Some(root)) => {
-            link::paths_equal(t, &crate::library::skills_dir(root).join(dir_name))
-        }
-        _ => false,
+    use crate::links::{inspect, LinkState};
+    let cell = inspect(
+        central_root.unwrap_or_else(|| Path::new("")),
+        &agent.id,
+        path.parent()?,
+        dir_name,
+        dir_name,
+    );
+    let kind = match cell.state {
+        LinkState::Valid if central_root.is_some() => InstanceKind::Managed,
+        LinkState::Dangling => InstanceKind::Dangling,
+        LinkState::Misdirected => InstanceKind::Misdirected,
+        LinkState::Unreadable => InstanceKind::Unreadable,
+        _ => InstanceKind::ForeignLink,
     };
-    let target_exists = target.as_ref().is_some_and(|t| t.is_dir());
-
-    let kind = if !inside_central {
-        InstanceKind::ForeignLink
-    } else if !target_exists {
-        InstanceKind::Dangling
-    } else {
-        InstanceKind::Managed
-    };
-
-    // 链接目标可达时，从目标里读元数据；否则仅用目录名占位
+    // 错指时不能借用别的 Skill 的名称，否则 A → B 会被归到 B 行。
+    let target_str = cell.target_path;
+    let target = target_str
+        .as_deref()
+        .map(Path::new)
+        .filter(|_| kind == InstanceKind::Managed);
     let (name, description, tags) = match target.as_ref().filter(|t| t.exists()) {
         Some(real) => match find_manifest(real).and_then(|m| std::fs::read_to_string(m).ok()) {
             Some(raw) => match SkillDocument::parse(&raw) {
@@ -378,7 +385,19 @@ fn merge(
         );
     }
 
-    for instance in instances {
+    let by_dir: HashMap<_, _> = map
+        .values()
+        .map(|s| (s.dir_name.to_lowercase(), s.id.clone()))
+        .collect();
+    for mut instance in instances {
+        if instance.group.is_none() {
+            if let Some(id) = by_dir.get(&instance.dir_name.to_lowercase()) {
+                instance.skill_id.clone_from(id);
+                if instance.kind == InstanceKind::External {
+                    instance.kind = InstanceKind::ExternalDuplicate;
+                }
+            }
+        }
         let entry = map
             .entry(instance.skill_id.clone())
             .or_insert_with(|| SkillSummary {

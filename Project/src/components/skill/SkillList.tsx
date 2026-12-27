@@ -3,13 +3,14 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 
 import { SkillListItem } from "@/components/skill/SkillListItem";
 import { useSkillStore } from "@/store/skillStore";
-import type { AgentDetection, LinkState, SkillSummary } from "@/types/ipc";
+import type { AgentDetection, LinkCell, SkillSummary } from "@/types/ipc";
 
 /** 首次渲染的行高估值，真实值由 measureElement 实测 */
 const ESTIMATED_ROW_HEIGHT = 62;
 
 export interface SkillListProps {
   skills: readonly SkillSummary[];
+  cells: ReadonlyMap<string, LinkCell[]>;
   selectedId: string | null;
   onSelect: (id: string) => void;
   /** 全文搜索命中：skillId -> 正文片段 */
@@ -17,7 +18,6 @@ export interface SkillListProps {
   /** 用于高亮的关键词 */
   keywords?: string;
   activeAgentId?: string | null;
-  agentStates?: ReadonlyMap<string, LinkState> | null;
   readyAgents?: readonly AgentDetection[];
 }
 
@@ -30,12 +30,12 @@ export interface SkillListProps {
  */
 export function SkillList({
   skills,
+  cells,
   selectedId,
   onSelect,
   snippets,
   keywords,
   activeAgentId,
-  agentStates,
   readyAgents,
 }: SkillListProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -53,7 +53,7 @@ export function SkillList({
   return (
     <div
       ref={scrollRef}
-      className="@container/list min-h-0 flex-1 overflow-y-auto rounded-xl border border-border bg-surface shadow-sm"
+      className="@container/list min-h-0 flex-1 overflow-y-auto px-2"
     >
       <div
         className="relative w-full"
@@ -73,6 +73,7 @@ export function SkillList({
             >
               <SkillListItem
                 skill={skill}
+                cells={cells.get(skill.id) ?? []}
                 selected={skill.id === selectedId}
                 checked={checkedIds.includes(skill.id)}
                 onSelect={onSelect}
@@ -80,7 +81,6 @@ export function SkillList({
                 snippet={snippets?.get(skill.id)}
                 keywords={keywords}
                 activeAgentId={activeAgentId}
-                activeAgentState={agentStates?.get(skill.id)}
                 readyAgents={readyAgents}
               />
             </div>
