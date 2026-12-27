@@ -70,7 +70,7 @@ export const useViewStore = create<ViewState>()(
       sidebarCollapsed: false,
       detailPanelOpen: false,
       showSystemSkills: false,
-      backgroundMode: "default",
+      backgroundMode: "none",
       // 默认给到"看得见图、也读得清字"的中间值，用户可自行拉
       backgroundOpacity: 55,
 

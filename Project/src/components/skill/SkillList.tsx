@@ -6,7 +6,7 @@ import { useSkillStore } from "@/store/skillStore";
 import type { AgentDetection, LinkState, SkillSummary } from "@/types/ipc";
 
 /** 首次渲染的行高估值，真实值由 measureElement 实测 */
-const ESTIMATED_ROW_HEIGHT = 45;
+const ESTIMATED_ROW_HEIGHT = 62;
 
 export interface SkillListProps {
   skills: readonly SkillSummary[];
@@ -51,7 +51,10 @@ export function SkillList({
   });
 
   return (
-    <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+    <div
+      ref={scrollRef}
+      className="@container/list min-h-0 flex-1 overflow-y-auto rounded-xl border border-border bg-surface shadow-sm"
+    >
       <div
         className="relative w-full"
         style={{ height: virtualizer.getTotalSize() }}

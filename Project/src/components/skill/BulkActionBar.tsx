@@ -1,5 +1,13 @@
 import { useState } from "react";
-import { Download, Loader2, Power, PowerOff, Trash2, X } from "lucide-react";
+import {
+  ListChecks,
+  Download,
+  Loader2,
+  Power,
+  PowerOff,
+  Trash2,
+  X,
+} from "lucide-react";
 
 import { AgentTargetDialog } from "@/components/skill/AgentTargetDialog";
 import { UninstallDialog } from "@/components/skill/UninstallDialog";
@@ -95,21 +103,15 @@ export function BulkActionBar({
     <div
       className={
         hasSelection
-          ? "sh-plate-accent flex shrink-0 flex-wrap items-center gap-2 border-b border-accent/25 bg-accent-subtle/55 px-4 py-2 transition-colors"
-          : "sh-plate flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-bg-subtle/60 px-4 py-1.5 transition-colors"
+          ? "flex w-full flex-wrap items-center gap-2 rounded-md bg-accent-subtle p-2"
+          : "flex items-center"
       }
     >
       {hasSelection ? (
         <span className="text-xs font-medium text-accent">
           已选 {selectedIds.length} 个 Skill
         </span>
-      ) : (
-        <span className="text-xs text-fg-subtle">
-          {activeAgent
-            ? `勾选 Skill 可批量管理 ${activeAgent.displayName}`
-            : "勾选 Skill 后可批量启用、导出或卸载"}
-        </span>
-      )}
+      ) : null}
 
       {notInLibrary > 0 ? (
         <span className="text-[11px] text-warning">
@@ -117,76 +119,74 @@ export function BulkActionBar({
         </span>
       ) : null}
 
-      <div className="ml-auto flex items-center gap-1.5">
+      <div className="ml-auto flex flex-wrap items-center gap-1.5">
         <Button
           size="sm"
-          variant="secondary"
+          variant={hasSelection ? "secondary" : "ghost"}
+          title="勾选卡片或列表中的复选框，可以批量管理 Skill"
           disabled={visible.length === 0}
           onClick={() =>
             setSelectedIds(allVisibleSelected ? [] : visible.map((s) => s.id))
           }
         >
+          <ListChecks className="size-4" />
           {allVisibleSelected ? "取消全选" : `全选 ${visible.length} 项`}
         </Button>
 
-        <Button
-          size="sm"
-          variant={hasSelection ? "primary" : "secondary"}
-          disabled={
-            !hasSelection || actionable.length === 0 || busy || agentDisabled
-          }
-          onClick={() => triggerEnable(true)}
-        >
-          {busy ? (
-            <Loader2 className="size-3.5 animate-spin" />
-          ) : (
-            <Power className="size-3.5" />
-          )}
-          启用
-        </Button>
+        {hasSelection && (
+          <>
+            <Button
+              size="sm"
+              disabled={actionable.length === 0 || busy || agentDisabled}
+              onClick={() => triggerEnable(true)}
+            >
+              {busy ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Power className="size-3.5" />
+              )}
+              启用
+            </Button>
 
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={
-            !hasSelection || actionable.length === 0 || busy || agentDisabled
-          }
-          onClick={() => triggerEnable(false)}
-        >
-          <PowerOff className="size-3.5" />
-          禁用
-        </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={actionable.length === 0 || busy || agentDisabled}
+              onClick={() => triggerEnable(false)}
+            >
+              <PowerOff className="size-3.5" />
+              禁用
+            </Button>
 
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={exportable.length === 0}
-          onClick={() => setExportOpen(true)}
-        >
-          <Download className="size-3.5" />
-          导出
-        </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={exportable.length === 0}
+              onClick={() => setExportOpen(true)}
+            >
+              <Download className="size-3.5" />
+              导出
+            </Button>
 
-        <Button
-          size="sm"
-          variant={hasSelection ? "danger" : "ghost"}
-          disabled={!hasSelection}
-          onClick={() => setUninstallOpen(true)}
-        >
-          <Trash2 className="size-3.5" />
-          卸载
-        </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              onClick={() => setUninstallOpen(true)}
+            >
+              <Trash2 className="size-3.5" />
+              卸载
+            </Button>
 
-        {hasSelection ? (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={clearSelection}
-            aria-label="清除选择"
-          >
-            <X className="size-3.5" />
-          </Button>
-        ) : null}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={clearSelection}
+              aria-label="清除选择"
+            >
+              <X className="size-3.5" />
+            </Button>
+          </>
+        )}
       </div>
 
       {targetPicker ? (

@@ -1,4 +1,5 @@
-import { AlertTriangle, FileText } from "lucide-react";
+import { SkillMark } from "@/components/skill/SkillMark";
+import { AlertTriangle } from "lucide-react";
 
 import { cn } from "@/lib/cn";
 import { Badge } from "@/components/ui/Badge";
@@ -43,16 +44,17 @@ export function SkillCard({
   activeAgentState,
   readyAgents,
 }: SkillCardProps) {
-  const hasProblem = skill.instances.some(
-    (i) => i.kind === "dangling" || i.kind === "externalDuplicate",
-  );
-
+  const path = skill.centralPath ?? skill.instances[0]?.path;
   return (
     <div
       role="button"
       tabIndex={0}
-      onClick={() => onSelect(skill.id)}
+      onClick={(e) => {
+        // Agent 选择弹窗由 Portal 渲染，弹窗内的点击不能顺带打开卡片。
+        if (e.currentTarget.contains(e.target as Node)) onSelect(skill.id);
+      }}
       onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           onSelect(skill.id);
@@ -64,59 +66,51 @@ export function SkillCard({
         // 而绝对定位的行不会给溢出让位，结果是盖住下一行。
         //
         // min-w-0：网格项默认 min-width:auto，内容（如长路径）能把单元撑宽。
-        "group flex min-w-0 cursor-pointer flex-col gap-2 overflow-hidden rounded-xl border bg-surface p-3.5",
-        "transition-all outline-none",
-        "focus-visible:border-accent",
-        // 选中态必须带 `sh-card-selected`：`bg-accent-subtle/40` 是**半透明**的，
-        // 它会替换掉本来不透明的 `bg-surface`。铺了背景图时（图模式下面板本来就
-        // 半透明），卡片里的字就直接压在插画上，看不清——用户报的正是这个。
-        // `globals.css` 里给列表行补过同一条规则（`.sh-row-selected`），卡片漏了。
+        "group flex min-w-0 cursor-pointer flex-col gap-2.5 overflow-hidden rounded-xl border bg-surface p-4 shadow-sm",
+        "transition-[border-color,box-shadow,background-color] outline-none",
+        "focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent",
         selected
-          ? "sh-card-selected border-accent bg-accent-subtle/40 shadow-xs"
-          : "border-border hover:border-border-strong hover:bg-surface-hover hover:shadow-xs",
-        checked && !selected && "border-accent/50",
+          ? "border-accent bg-accent-subtle ring-1 ring-inset ring-accent"
+          : "border-border hover:border-accent/50 hover:shadow-md",
+        checked &&
+          !selected &&
+          "border-accent/70 ring-1 ring-inset ring-accent/20",
       )}
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 items-start gap-2">
-          {/* 勾选框：默认隐藏，悬停或已勾选时出现。
-              始终显示会让卡片看起来很吵；hover 才出现又不好发现，
-              因此已勾选时也保持可见作为反馈。 */}
-          <input
-            type="checkbox"
-            checked={checked}
-            onChange={(e) => {
-              e.stopPropagation();
-              onToggleChecked(skill.id);
-            }}
-            onClick={(e) => e.stopPropagation()}
-            aria-label={`选择 ${skill.name} 以进行批量操作`}
-            className={cn(
-              "mt-0.5 size-3.5 shrink-0 cursor-pointer accent-[var(--sh-accent)]",
-              "opacity-0 transition-opacity group-hover:opacity-100",
-              checked && "opacity-100",
-              "focus-visible:opacity-100",
-            )}
-          />
-          <FileText
-            className={cn(
-              "mt-0.5 size-4 shrink-0",
-              hasProblem ? "text-warning" : "text-fg-subtle",
-            )}
-          />
-          <div className="min-w-0">
+      <div className="flex items-center gap-2.5">
+        <SkillMark skill={skill} />
+        <div className="min-w-0 flex-1">
+          <div
+            className="truncate text-[15px] font-bold text-fg"
+            title={skill.name}
+          >
+            <Highlight text={skill.name} keywords={keywords ?? ""} />
+          </div>
+          {skill.id !== skill.name && (
             <div
-              className="truncate text-sm font-medium text-fg"
-              title={skill.name}
+              title={skill.id}
+              className="truncate font-mono text-[11px] text-fg-subtle"
             >
-              <Highlight text={skill.name} keywords={keywords ?? ""} />
-            </div>
-            <div className="truncate font-mono text-[11px] text-fg-subtle">
               {skill.id}
             </div>
-          </div>
+          )}
         </div>
-
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={(e) => {
+            e.stopPropagation();
+            onToggleChecked(skill.id);
+          }}
+          onClick={(e) => e.stopPropagation()}
+          aria-label={`选择 ${skill.name} 以进行批量操作`}
+          className={cn(
+            "size-4 shrink-0 cursor-pointer accent-[var(--sh-accent)]",
+            "opacity-0 transition-opacity group-hover:opacity-100",
+            checked && "opacity-100",
+            "focus-visible:opacity-100",
+          )}
+        />
         <SkillToggle
           skill={skill}
           activeAgentId={activeAgentId}
@@ -126,7 +120,7 @@ export function SkillCard({
       </div>
 
       {/* 搜索时显示正文片段（那才是"为什么命中"），平时显示描述 */}
-      <p className="line-clamp-2 min-h-8 text-xs leading-4 text-fg-muted">
+      <p className="line-clamp-2 min-h-10 text-[13px] leading-5 text-fg-muted [overflow-wrap:anywhere]">
         {snippet ? (
           <Highlight text={snippet} keywords={keywords ?? ""} />
         ) : (
@@ -139,7 +133,7 @@ export function SkillCard({
       {skill.tags.length > 0 ? (
         <div className="flex flex-wrap gap-1">
           {skill.tags.slice(0, 4).map((tag) => (
-            <Badge key={tag} variant="default">
+            <Badge key={tag} variant="default" title={tag}>
               {tag}
             </Badge>
           ))}
@@ -149,7 +143,7 @@ export function SkillCard({
         </div>
       ) : null}
 
-      <div className="mt-auto flex items-center justify-between gap-2 pt-1">
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-1.5 border-t border-border pt-2.5">
         <SkillBadges skill={skill} />
         {skill.updatedAt ? (
           <span className="shrink-0 text-[11px] text-fg-subtle">
@@ -167,14 +161,14 @@ export function SkillCard({
         </div>
       ) : null}
 
-      {skill.inCentralLibrary && skill.centralPath ? (
+      {path && (
         <div
-          className="truncate font-mono text-[10px] text-fg-subtle"
-          title={skill.centralPath}
+          title={path}
+          className="truncate font-mono text-[11px] text-fg-subtle"
         >
-          {skill.centralPath}
+          {path}
         </div>
-      ) : null}
+      )}
     </div>
   );
 }

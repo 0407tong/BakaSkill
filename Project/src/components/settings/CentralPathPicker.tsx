@@ -86,14 +86,14 @@ export function CentralPathPicker() {
 
   return (
     <section
-      className="sh-plate rounded-xl border border-border bg-surface"
+      className="sh-plate rounded-xl border border-border bg-surface shadow-sm"
       aria-labelledby="central-library-heading"
     >
-      <header className="flex items-center gap-2 border-b border-border px-4 py-3">
-        <HardDrive className="size-4 text-fg-subtle" />
+      <header className="flex flex-wrap items-center gap-2.5 border-b border-border px-4 py-3.5">
+        <HardDrive className="size-9 rounded-md bg-warning-subtle p-2 text-warning" />
         <h2
           id="central-library-heading"
-          className="text-sm font-medium text-fg"
+          className="text-base font-bold tracking-tight text-fg"
         >
           中央库位置
         </h2>

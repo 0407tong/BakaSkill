@@ -156,9 +156,9 @@ export function LinkMappingView() {
   const hasProblems = summary.dangling > 0 || summary.conflict > 0;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-sm">
       {/* 路径透明化：中央库与各 Agent 技能目录的绝对路径 */}
-      <div className="sh-plate shrink-0 space-y-1.5 border-b border-border px-4 py-3">
+      <div className="max-h-[32%] shrink-0 space-y-2 overflow-y-auto border-b border-border p-4">
         <PathLine label="中央库" path={data.centralLibraryPath} />
         {data.agents.map((agent) => (
           <PathLine
@@ -170,7 +170,7 @@ export function LinkMappingView() {
       </div>
 
       {/* 概览 + 操作 */}
-      <div className="sh-plate flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-3">
         <SummaryChip state="valid" count={summary.valid} />
         <SummaryChip state="absent" count={summary.absent} />
         {summary.dangling > 0 ? (
@@ -186,7 +186,7 @@ export function LinkMappingView() {
           />
         ) : null}
 
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex items-center gap-2">
           <Tooltip label="重新逐格校验（不修改任何文件）">
             <Button
               variant="ghost"
@@ -204,7 +204,7 @@ export function LinkMappingView() {
           </Tooltip>
           <Tooltip label="导出当前矩阵为 Markdown，便于排查">
             <Button
-              variant="ghost"
+              variant="secondary"
               size="sm"
               onClick={() => void exportReport(data)}
             >
@@ -225,18 +225,18 @@ export function LinkMappingView() {
       {/* 矩阵 */}
       <div className="min-h-0 flex-1 overflow-auto">
         <table className="w-full border-collapse text-xs">
-          <thead className="sticky top-0 z-10 bg-bg-subtle">
+          <thead className="sticky top-0 z-10 bg-[var(--sh-tint)]">
             <tr>
-              <th className="border-b border-border px-3 py-2 text-left font-medium text-fg-muted">
+              <th className="border-b border-border px-4 py-3 text-left text-[13px] font-semibold text-fg-muted">
                 Skill
               </th>
-              <th className="border-b border-border px-3 py-2 text-left font-medium text-fg-muted">
+              <th className="border-b border-border px-4 py-3 text-left text-[13px] font-semibold text-fg-muted">
                 中央库
               </th>
               {data.agents.map((agent) => (
                 <th
                   key={agent.id}
-                  className="border-b border-border px-3 py-2 text-center font-medium text-fg-muted"
+                  className="border-b border-border px-4 py-3 text-center text-[13px] font-semibold text-fg-muted"
                 >
                   {agent.displayName}
                 </th>
@@ -248,15 +248,17 @@ export function LinkMappingView() {
                 否则每一行的文字都直接压在插画上（见 globals.css） */}
             {data.rows.map((row) => (
               <tr key={row.skillId} className="sh-row hover:bg-surface-hover">
-                <td className="border-b border-border px-3 py-1.5">
+                <td className="border-b border-border px-4 py-2.5">
                   <div className="flex flex-col">
-                    <span className="font-medium text-fg">{row.name}</span>
-                    <span className="font-mono text-[10px] text-fg-subtle">
+                    <span className="text-sm font-semibold text-fg">
+                      {row.name}
+                    </span>
+                    <span className="font-mono text-[11px] text-fg-subtle">
                       {row.dirName}
                     </span>
                   </div>
                 </td>
-                <td className="border-b border-border px-3 py-1.5">
+                <td className="border-b border-border px-4 py-2.5">
                   {row.inCentralLibrary ? (
                     <Badge variant="accent">在库中</Badge>
                   ) : (
@@ -314,8 +316,10 @@ export function LinkMappingView() {
 
 function PathLine({ label, path }: { label: string; path: string }) {
   return (
-    <div className="flex items-baseline gap-2 text-[11px]">
-      <span className="w-20 shrink-0 text-fg-subtle">{label}</span>
+    <div className="flex items-baseline gap-2 text-xs">
+      <span title={label} className="w-24 shrink-0 truncate text-fg-muted">
+        {label}
+      </span>
       <code
         className="min-w-0 flex-1 truncate rounded-xs bg-bg-subtle px-1.5 py-0.5 font-mono text-fg-muted"
         title={path}
@@ -380,7 +384,7 @@ function MatrixCell({
     .join("\n");
 
   return (
-    <td className="border-b border-border px-3 py-1.5 text-center">
+    <td className="border-b border-border px-4 py-2.5 text-center">
       <Tooltip label={hint}>
         <button
           type="button"
@@ -390,8 +394,9 @@ function MatrixCell({
           className={cn(
             "inline-flex size-7 items-center justify-center rounded-sm font-mono text-base transition-colors",
             meta.className,
+            cell.state === "valid" && "bg-success-subtle",
             clickable
-              ? "cursor-pointer hover:bg-surface-hover"
+              ? "cursor-pointer hover:ring-1 hover:ring-accent"
               : "cursor-help opacity-70",
           )}
         >

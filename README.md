@@ -22,7 +22,9 @@
   </p>
 </div>
 
-<img src="Project/src/assets/default-background.png" alt="" />
+<img src="Project/docs/skills-overview.png" alt="BakaSkill 主界面，展示 Agent 筛选、Skill 状态和中央库路径" />
+
+<p align="center"><sub>主分支界面预览 · 使用示例数据</sub></p>
 
 ---
 
@@ -117,7 +119,9 @@ Agent 目录里放的不是复制品，而是 **junction（NTFS 目录链接）*
    列出的每一条都能一键启用；没扫到的可以手动指定路径
 3. **启用第一个 Skill** —— 选中一个 Skill，勾上要让它生效的 Agent 即可
 
-之后日常使用就两件事：在「映射矩阵」里看哪一格还没连上，以及用搜索框找 Skill。
+在「我的 Skills」里可按 Agent 和启用状态筛选。打开详情后，主栏较窄时可用下拉框切换 Agent。勾选卡片或列表行后，批量操作栏会显示在筛选区下方。
+
+右上角可切换亮色、暗色或跟随系统。首次使用默认显示纯色背景，已有的背景偏好会保留。可在「设置 → 外观」选择内置插画或自定义图片。
 
 ## 安装
 

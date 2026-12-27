@@ -63,14 +63,14 @@ export function DetailPanel() {
 
   return (
     <section
-      className="sh-frost flex h-full min-w-0 flex-col border-l border-border bg-surface"
+      className="sh-frost flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-surface"
       aria-label="Skill 详情"
     >
-      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-3">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
         <div className="flex min-w-0 items-center gap-2">
-          <FileText className="size-4 shrink-0 text-fg-subtle" />
+          <FileText className="size-8 shrink-0 rounded-md bg-accent-subtle p-1.5 text-accent" />
           <span className="truncate text-sm font-medium text-fg">
-            {skill?.name ?? "详情"}
+            Skill 详情
           </span>
         </div>
         <Tooltip label="关闭面板">
@@ -118,9 +118,9 @@ function SkillDetail({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div className="space-y-3 p-3">
+      <div className="shrink-0 space-y-4 p-4 [overflow-wrap:anywhere]">
         <div>
-          <div className="text-base font-semibold text-fg">{skill.name}</div>
+          <div className="text-lg font-bold text-fg">{skill.name}</div>
           <div className="font-mono text-[11px] text-fg-subtle">{skill.id}</div>
         </div>
 
@@ -140,7 +140,7 @@ function SkillDetail({
 
         {/* 中央库位置 */}
         <section className="space-y-1.5">
-          <h3 className="flex items-center gap-1.5 text-xs font-medium text-fg-subtle">
+          <h3 className="flex items-center gap-1.5 text-xs font-semibold text-fg-muted">
             <Database className="size-3.5" />
             中央库
           </h3>
@@ -177,7 +177,7 @@ function SkillDetail({
 
         {/* 各 Agent 中的实例 —— 链接映射矩阵的核心信息 */}
         <section className="space-y-1.5">
-          <h3 className="flex items-center gap-1.5 text-xs font-medium text-fg-subtle">
+          <h3 className="flex items-center gap-1.5 text-xs font-semibold text-fg-muted">
             <FolderTree className="size-3.5" />
             Agent 中的实例（{skill.instances.length}）
           </h3>
@@ -203,7 +203,7 @@ function SkillDetail({
       ) : null}
 
       {editableDir ? (
-        <div className="mt-2 flex min-h-0 flex-1 flex-col border-t border-border">
+        <div className="mt-2 flex min-h-64 flex-1 flex-col border-t border-border">
           {/* key 让切换 Skill 时编辑器重新挂载，未保存的草稿自然丢弃 */}
           <Suspense
             fallback={

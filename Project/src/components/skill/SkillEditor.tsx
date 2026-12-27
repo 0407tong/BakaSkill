@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import Editor from "@monaco-editor/react";
 import { Eye, Loader2, Pencil, Save, X } from "lucide-react";
 
@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Tooltip } from "@/components/ui/Tooltip";
 import "@/lib/monaco"; // 必须在使用 Editor 之前引入：配置本地 Monaco 与 worker
 import { useSaveSkillFile, useSkillFile } from "@/lib/queries";
-import { useViewStore } from "@/store/viewStore";
+import { useIsDark } from "@/lib/theme";
 
 export interface SkillEditorProps {
   /** Skill 的目录路径（后端会定位其中的 SKILL.md） */
@@ -25,7 +25,7 @@ export interface SkillEditorProps {
  *    避免一次误编辑就把用户的 Skill 变成索引无法识别的坏文件。
  */
 export function SkillEditor({ dirPath, className }: SkillEditorProps) {
-  const themeMode = useViewStore((s) => s.themeMode);
+  const monacoTheme = useIsDark() ? "vs-dark" : "vs";
   const { data: file, isPending, isError, error } = useSkillFile(dirPath);
   const save = useSaveSkillFile();
 
@@ -39,11 +39,6 @@ export function SkillEditor({ dirPath, className }: SkillEditorProps) {
   const original = file?.content ?? "";
   const current = draft ?? original;
   const dirty = draft !== null && draft !== original;
-
-  const monacoTheme = useMemo(
-    () => (themeMode === "dark" ? "vs-dark" : "vs"),
-    [themeMode],
-  );
 
   if (isPending) {
     return (

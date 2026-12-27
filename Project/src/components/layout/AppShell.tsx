@@ -21,7 +21,7 @@ const LAYOUT_STORAGE_KEY = "bakaskill.layout.workspace";
  * 表现为"右侧是一条窄缝且拖不动"。
  */
 const DETAIL_PANEL_DEFAULT_PCT = 34;
-const DETAIL_PANEL_MIN_PCT = 22;
+const DETAIL_PANEL_MIN_PX = 300;
 const DETAIL_PANEL_MAX_PCT = 60;
 const MAIN_PANEL_MIN_PCT = 35;
 
@@ -55,7 +55,7 @@ function readStoredLayout(): Layout {
       Number.isFinite(main) &&
       Number.isFinite(detail) &&
       main > 0 &&
-      detail >= DETAIL_PANEL_MIN_PCT &&
+      detail > 0 &&
       detail <= DETAIL_PANEL_MAX_PCT;
 
     return valid ? { main, detail } : DEFAULT_LAYOUT;
@@ -106,9 +106,10 @@ export function AppShell({ children, banner }: AppShellProps) {
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-bg">
+      <TopBar />
       {banner}
 
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 gap-4 p-4">
         <Sidebar />
 
         <Group
@@ -122,9 +123,6 @@ export function AppShell({ children, banner }: AppShellProps) {
             minSize={`${MAIN_PANEL_MIN_PCT}%`}
             className="flex min-w-0 flex-col overflow-hidden"
           >
-            {/* 刷新按钮由 TopBar 自己处理：它需要失效的 query key 与
-                扫描状态，从上层传回调反而要多绕一层 */}
-            <TopBar />
             <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
               {children}
             </main>
@@ -132,18 +130,18 @@ export function AppShell({ children, banner }: AppShellProps) {
 
           {detailPanelOpen ? (
             <>
-              {/* 分隔条做成 ~9px 的抓取区，中间一条 1px 视觉线 + 悬停指示条。 */}
+              {/* 悬停时显示分隔线和拖拽手柄。 */}
               <Separator
-                className="group relative flex w-2.5 shrink-0 cursor-col-resize items-center justify-center bg-transparent"
+                className="group relative flex w-3 shrink-0 cursor-col-resize items-center justify-center bg-transparent"
                 aria-label="调整详情面板宽度"
               >
-                <span className="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border transition-colors group-hover:bg-accent/70" />
+                <span className="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-transparent transition-colors group-hover:bg-accent/70" />
                 <span className="pointer-events-none z-10 h-8 w-1 rounded-full bg-border-strong opacity-0 transition-opacity group-hover:opacity-100" />
               </Separator>
               <Panel
                 id="detail"
                 defaultSize={`${DETAIL_PANEL_DEFAULT_PCT}%`}
-                minSize={`${DETAIL_PANEL_MIN_PCT}%`}
+                minSize={DETAIL_PANEL_MIN_PX}
                 maxSize={`${DETAIL_PANEL_MAX_PCT}%`}
                 className="min-w-0 overflow-hidden"
               >

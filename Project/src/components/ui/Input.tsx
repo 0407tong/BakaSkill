@@ -32,14 +32,14 @@ export function Input({
 
   if (!leading && !trailing) {
     return (
-      <div className="relative w-full rounded-md border border-border bg-surface transition-colors focus-within:border-accent">
+      <div className="relative w-full min-w-0 rounded-md border border-border bg-surface transition-shadow focus-within:border-accent focus-within:ring-3 focus-within:ring-accent/12">
         {field}
       </div>
     );
   }
 
   return (
-    <div className="relative w-full rounded-md border border-border bg-surface transition-colors focus-within:border-accent">
+    <div className="relative w-full min-w-0 rounded-md border border-border bg-surface transition-shadow focus-within:border-accent focus-within:ring-3 focus-within:ring-accent/12">
       {leading ? (
         <span className="pointer-events-none absolute top-1/2 left-2.5 flex -translate-y-1/2 text-fg-subtle [&_svg]:size-3.5">
           {leading}

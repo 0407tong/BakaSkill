@@ -60,12 +60,15 @@ export function GitHubSyncPanel() {
 
   return (
     <section
-      className="sh-plate rounded-xl border border-border bg-surface"
+      className="sh-plate rounded-xl border border-border bg-surface shadow-sm"
       aria-labelledby="github-sync-heading"
     >
-      <header className="flex items-center gap-2 border-b border-border px-4 py-3">
-        <GitBranch className="size-4 text-fg-subtle" />
-        <h2 id="github-sync-heading" className="text-sm font-medium text-fg">
+      <header className="flex flex-wrap items-center gap-2.5 border-b border-border px-4 py-3.5">
+        <GitBranch className="size-9 rounded-md bg-info-subtle p-2 text-info" />
+        <h2
+          id="github-sync-heading"
+          className="text-base font-bold tracking-tight text-fg"
+        >
           GitHub 同步
         </h2>
         {loggedIn ? (

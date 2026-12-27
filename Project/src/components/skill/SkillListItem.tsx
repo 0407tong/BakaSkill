@@ -1,4 +1,5 @@
-import { AlertTriangle, FileText } from "lucide-react";
+import { SkillMark } from "@/components/skill/SkillMark";
+import { AlertTriangle } from "lucide-react";
 
 import { cn } from "@/lib/cn";
 import { Badge } from "@/components/ui/Badge";
@@ -42,25 +43,26 @@ export function SkillListItem({
     <div
       role="button"
       tabIndex={0}
-      onClick={() => onSelect(skill.id)}
+      onClick={(e) => {
+        if (e.currentTarget.contains(e.target as Node)) onSelect(skill.id);
+      }}
       onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           onSelect(skill.id);
         }
       }}
       className={cn(
-        // overflow-hidden 与网格卡片同理：虚拟化的固定行高一旦被内容撑破，
-        // 溢出的部分会盖住下一行（行是绝对定位的，不会互相让位）。
-        "group/row flex cursor-pointer items-center gap-3 overflow-hidden border-b border-border px-3 py-2",
+        "group/row flex cursor-pointer items-center gap-2 overflow-hidden border-b border-border px-3 py-3 @2xl/list:gap-3",
         "transition-colors outline-none",
-        "focus-visible:bg-surface-hover",
+        "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent",
         // sh-row：铺了背景图时给行加上与网格卡片同款的半透明底（见 globals.css）。
         // 行本来只有一条下边框、不带背景，图模式下会完全透出插画而看不清；
         // 选中态另用 sh-row-selected，因为它在图模式下要盖过那层底。
         "sh-row",
         selected
-          ? "sh-row-selected bg-accent-subtle/40"
+          ? "sh-row-selected bg-accent-subtle"
           : "hover:bg-surface-hover",
       )}
     >
@@ -74,34 +76,33 @@ export function SkillListItem({
         onClick={(e) => e.stopPropagation()}
         aria-label={`选择 ${skill.name} 以进行批量操作`}
         className={cn(
-          "size-3.5 shrink-0 cursor-pointer accent-[var(--sh-accent)]",
+          "size-4 shrink-0 cursor-pointer accent-[var(--sh-accent)]",
           "opacity-0 transition-opacity group-hover/row:opacity-100",
           checked && "opacity-100",
           "focus-visible:opacity-100",
         )}
       />
 
-      <FileText
-        className={cn(
-          "size-4 shrink-0",
-          hasParseError ? "text-warning" : "text-fg-subtle",
-        )}
-      />
-
-      <div className="flex min-w-0 flex-[2] items-baseline gap-2">
-        <span
-          className="truncate text-sm font-medium text-fg"
+      <SkillMark skill={skill} compact />
+      <div className="min-w-0 flex-[2]">
+        <div
+          className="truncate text-sm font-semibold text-fg"
           title={skill.name}
         >
           <Highlight text={skill.name} keywords={keywords ?? ""} />
-        </span>
-        <span className="shrink-0 font-mono text-[11px] text-fg-subtle">
-          {skill.id}
-        </span>
+        </div>
+        {skill.id !== skill.name && (
+          <div
+            className="truncate font-mono text-[11px] text-fg-subtle"
+            title={skill.id}
+          >
+            {skill.id}
+          </div>
+        )}
       </div>
 
       {/* 搜索时显示正文片段（那才是"为什么命中"），平时显示描述 */}
-      <div className="min-w-0 flex-[3] truncate text-xs text-fg-muted">
+      <div className="hidden min-w-0 flex-[3] truncate text-[13px] text-fg-muted @xl/list:block">
         {snippet ? (
           <Highlight text={snippet} keywords={keywords ?? ""} />
         ) : (
@@ -111,19 +112,19 @@ export function SkillListItem({
         )}
       </div>
 
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="hidden max-w-36 flex-wrap items-center gap-1 @4xl/list:flex">
         {skill.tags.slice(0, 2).map((tag) => (
-          <Badge key={tag} variant="default">
+          <Badge key={tag} variant="default" title={tag}>
             {tag}
           </Badge>
         ))}
       </div>
 
-      <div className="flex w-32 shrink-0 items-center gap-1">
+      <div className="flex w-20 shrink-0 @md/list:w-40 items-center gap-1">
         <SkillBadges skill={skill} />
       </div>
 
-      <span className="w-28 shrink-0 text-right text-[11px] text-fg-subtle">
+      <span className="hidden w-28 shrink-0 text-right text-[11px] text-fg-subtle @3xl/list:block">
         {skill.updatedAt ? formatTimestamp(skill.updatedAt) : "—"}
       </span>
 

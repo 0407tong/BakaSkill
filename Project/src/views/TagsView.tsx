@@ -61,7 +61,10 @@ export function TagsView() {
 
   /** 选中的标签命中的 Skill（用扫描清单算，与「我的 Skills」看到的是同一份数据） */
   const matched = useMemo(() => {
-    if (selected.length === 0) return [];
+    if (selected.length === 0)
+      return (scan.data?.skills ?? []).filter(
+        (s) => s.inCentralLibrary && s.tags.length > 0,
+      );
     const wanted = selected.map((t) => t.toLowerCase());
     return (scan.data?.skills ?? []).filter((skill) =>
       skill.tags.some((t) => wanted.includes(t.toLowerCase())),
@@ -172,14 +175,20 @@ export function TagsView() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div className="sh-plate shrink-0 border-b border-border px-4 py-2 text-[11px] text-fg-subtle">
-        共 <strong className="text-fg">{tags.length}</strong> 个标签 ·
-        大小写不同的写法已归并 · 改写会写回各 Skill 的 <code>SKILL.md</code>
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto rounded-xl border border-border bg-surface shadow-sm">
+      <div className="sh-plate shrink-0 border-b border-border px-5 py-4 text-sm text-fg-muted">
+        <strong className="mr-3 text-lg font-bold text-fg">
+          全部标签 <span className="text-accent">{tags.length}</span>
+        </strong>
+        选择标签查看关联的 Skill。修改会写回{" "}
+        <code className="rounded-xs bg-accent-subtle px-1.5 py-0.5 text-accent">
+          SKILL.md
+        </code>
+        。
       </div>
 
       {/* 标签云：字号随出现次数分档，数量差异一眼可见 */}
-      <div className="flex flex-wrap gap-1.5 p-4">
+      <div className="flex flex-wrap gap-2 p-5">
         {tags.map((tag) => (
           <TagChip
             key={tag.tag}
@@ -303,19 +312,23 @@ export function TagsView() {
       ) : null}
 
       {/* 匹配到的 Skill：让"这几个标签到底圈住了什么"在动手前就可见 */}
-      {selected.length > 0 && matched.length > 0 ? (
-        <div className="min-h-0 flex-1 border-t border-border px-4 py-3">
-          <div className="mb-2 text-xs font-medium text-fg">
-            匹配到的 Skill（{matched.length}）
+      {matched.length > 0 ? (
+        <div className="border-t border-border px-5 py-4">
+          <div className="mb-3 text-sm font-semibold text-fg">
+            {selected.length ? "匹配到的 Skill" : "中央库中已标记的 Skill"}（
+            {matched.length}）
           </div>
           <ul className="space-y-1">
             {matched.slice(0, 100).map((skill) => (
               <li
                 key={skill.id}
-                className="flex items-baseline gap-2 text-xs text-fg-muted"
+                className="flex items-baseline justify-between gap-2 rounded-sm bg-bg-subtle px-3 py-2 text-sm text-fg-muted"
               >
                 <span className="truncate text-fg">{skill.name}</span>
-                <span className="shrink-0 font-mono text-[10px] text-fg-subtle">
+                <span
+                  title={skill.tags.join(" · ")}
+                  className="max-w-1/2 truncate text-xs text-fg-muted"
+                >
                   {skill.tags.join(" · ")}
                 </span>
               </li>
@@ -385,15 +398,15 @@ function TagChip({
         onClick={onToggle}
         aria-pressed={selected}
         className={cn(
-          "flex items-center gap-1 rounded-full border px-2.5 py-1 transition-colors",
+          "flex max-w-full items-center gap-2 rounded-md border px-3 py-1.5 transition-colors",
           sizeClass,
           selected
             ? "border-accent bg-accent-subtle font-medium text-accent"
             : "border-border bg-surface text-fg-muted hover:border-border-strong hover:text-fg",
         )}
       >
-        {tag.tag}
-        <span className="tabular-nums text-[10px] text-fg-subtle">
+        <span className="truncate">{tag.tag}</span>
+        <span className="rounded-sm bg-bg-subtle px-1.5 font-mono text-xs tabular-nums text-fg-muted">
           {tag.count}
         </span>
       </button>

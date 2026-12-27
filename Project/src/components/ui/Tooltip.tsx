@@ -35,8 +35,8 @@ export function Tooltip({
           sideOffset={6}
           collisionPadding={8}
           className={cn(
-            "z-50 max-w-96 rounded-md border border-border bg-surface px-2.5 py-1.5",
-            "text-xs text-fg shadow-lg select-text",
+            "z-50 max-w-96 rounded-md border border-border bg-[var(--sh-panel)] px-2.5 py-1.5",
+            "text-xs leading-relaxed whitespace-pre-line text-fg shadow-lg select-text [overflow-wrap:anywhere]",
             className,
           )}
         >

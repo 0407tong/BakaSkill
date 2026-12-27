@@ -5,14 +5,11 @@ import { SkillCard } from "@/components/skill/SkillCard";
 import { useSkillStore } from "@/store/skillStore";
 import type { AgentDetection, LinkState, SkillSummary } from "@/types/ipc";
 
-const ROW_GAP = 12;
+const ROW_GAP = 14;
 /** 首次渲染时的行高估值，真实行高由 measureElement 实测后覆盖 */
 const ESTIMATED_CARD_HEIGHT = 208;
-/**
- * 每列的最小宽度，决定窗口宽度变化时排几列。
- * 取 240 而非更大值：详情面板开合会改变主区宽度，阈值太大时列数会突变。
- */
-const MIN_COLUMN_WIDTH = 240;
+/** 详情面板打开时按主栏的实际可用宽度重新分列。 */
+const MIN_COLUMN_WIDTH = 258;
 
 export interface SkillGridProps {
   skills: readonly SkillSummary[];
@@ -64,8 +61,13 @@ export function SkillGrid({
     if (!el) return;
 
     const measure = () => {
-      const width = el.clientWidth - 24; // 减去左右 padding
-      setColumns(Math.max(1, Math.floor(width / MIN_COLUMN_WIDTH)));
+      const width = el.clientWidth - 4; // 两边各留 2px 给焦点框
+      setColumns(
+        Math.max(
+          1,
+          Math.floor((width + ROW_GAP) / (MIN_COLUMN_WIDTH + ROW_GAP)),
+        ),
+      );
     };
 
     measure();
@@ -79,7 +81,8 @@ export function SkillGrid({
   const virtualizer = useVirtualizer({
     count: rowCount,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => ESTIMATED_CARD_HEIGHT + ROW_GAP,
+    estimateSize: () => ESTIMATED_CARD_HEIGHT,
+    gap: ROW_GAP,
     // 实测每行的真实高度，覆盖估值
     measureElement: (el) => el.getBoundingClientRect().height,
     overscan: 3,
@@ -94,7 +97,7 @@ export function SkillGrid({
   }, [columns]);
 
   return (
-    <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
+    <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto p-0.5">
       <div
         className="relative w-full"
         style={{ height: virtualizer.getTotalSize() }}
@@ -109,6 +112,7 @@ export function SkillGrid({
               data-index={virtualRow.index}
               ref={virtualizer.measureElement}
               className="absolute top-0 left-0 grid w-full"
+
               style={{
                 transform: `translateY(${virtualRow.start}px)`,
                 gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,

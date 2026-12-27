@@ -1,12 +1,20 @@
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { useViewStore } from "@/store/viewStore";
-import type { ThemeMode } from "@/store/viewStore";
 
-/** 依据主题模式与系统偏好，判断当前是否应为暗色 */
-export function resolveIsDark(mode: ThemeMode): boolean {
-  if (mode === "dark") return true;
-  if (mode === "light") return false;
-  return window.matchMedia("(prefers-color-scheme: dark)").matches;
+const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
+function watchSystemTheme(onChange: () => void) {
+  systemTheme.addEventListener("change", onChange);
+  return () => systemTheme.removeEventListener("change", onChange);
+}
+
+/** 主题切换和系统偏好变更时，应用与编辑器使用同一个结果。 */
+export function useIsDark(): boolean {
+  const mode = useViewStore((s) => s.themeMode);
+  const systemDark = useSyncExternalStore(
+    watchSystemTheme,
+    () => systemTheme.matches,
+  );
+  return mode === "system" ? systemDark : mode === "dark";
 }
 
 /**
@@ -16,21 +24,8 @@ export function resolveIsDark(mode: ThemeMode): boolean {
  * 此 hook 负责运行期的切换与系统偏好监听。
  */
 export function useThemeEffect(): void {
-  const themeMode = useViewStore((s) => s.themeMode);
-
+  const dark = useIsDark();
   useEffect(() => {
-    const root = document.documentElement;
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
-
-    const apply = () => {
-      root.classList.toggle("dark", resolveIsDark(themeMode));
-    };
-
-    apply();
-
-    // 仅在「跟随系统」时需要监听系统偏好变化
-    if (themeMode !== "system") return;
-    media.addEventListener("change", apply);
-    return () => media.removeEventListener("change", apply);
-  }, [themeMode]);
+    document.documentElement.classList.toggle("dark", dark);
+  }, [dark]);
 }

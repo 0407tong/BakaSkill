@@ -921,11 +921,11 @@ export function useClearBackground() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["background"] });
       void queryClient.invalidateQueries({ queryKey: queryKeys.config });
-      toast.success("已恢复默认背景");
+      toast.success("已清除自定义背景");
     },
     onError: (error) => {
       toast.error(
-        error instanceof IpcError ? error.message : "恢复默认背景失败",
+        error instanceof IpcError ? error.message : "清除自定义背景失败",
       );
     },
   });

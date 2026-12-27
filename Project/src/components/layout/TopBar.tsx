@@ -5,6 +5,7 @@ import {
   List,
   Monitor,
   Moon,
+  PanelLeft,
   PanelRightOpen,
   RefreshCw,
   Search,
@@ -12,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 
+import appIcon from "@/assets/app-icon.png";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -51,6 +53,8 @@ const SORT_LABEL: Record<SortKey, string> = {
 };
 
 export function TopBar() {
+  const collapsed = useViewStore((s) => s.sidebarCollapsed);
+  const toggleSidebar = useViewStore((s) => s.toggleSidebar);
   const activeView = useViewStore((s) => s.activeView);
   const viewMode = useViewStore((s) => s.viewMode);
   const setViewMode = useViewStore((s) => s.setViewMode);
@@ -86,21 +90,41 @@ export function TopBar() {
     void queryClient.invalidateQueries({ queryKey: ["links"] });
   };
 
-  // sh-plate：铺了背景图时顶栏要有自己不透明的底，否则文字直接压在插画上
-  // （见 globals.css 里 .sh-plate 的说明）。
+  const toggleLabel = collapsed ? "展开侧边栏" : "折叠侧边栏";
   return (
-    <header className="sh-frost sh-plate flex h-12 shrink-0 items-center gap-2.5 border-b border-border bg-bg-subtle/80 px-4">
-      <h1 className="shrink-0 text-sm font-semibold tracking-tight text-fg">
-        {VIEW_TITLE[activeView] ?? "BakaSkill"}
-      </h1>
+    <header className="sh-frost flex h-16 shrink-0 items-center gap-3 border-b border-border bg-surface px-5">
+      <div className="flex w-49 shrink-0 items-center gap-2.5">
+        <img
+          src={appIcon}
+          alt=""
+          className="size-9 rounded-md ring-1 ring-border"
+        />
+        <span className="text-xl font-bold tracking-tight">
+          Baka<span className="text-accent">Skill</span>
+        </span>
+        <Tooltip label={toggleLabel}>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="ml-auto"
+            onClick={toggleSidebar}
+            aria-label={toggleLabel}
+            aria-expanded={!collapsed}
+            aria-controls="sidebar"
+          >
+            <PanelLeft className="size-4.5" />
+          </Button>
+        </Tooltip>
+      </div>
 
       {showSkillControls ? (
         <>
-          <div className="mx-auto w-full max-w-sm">
+          <div className="mr-auto ml-1 w-full min-w-0 max-w-lg">
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜索正文，或用 tag: / agent: / is: 过滤"
+              placeholder="搜索名称或正文，支持 tag: / agent: / is: 筛选"
+              className="h-9 pl-9"
               aria-label="搜索 Skill"
               title={
                 "搜索 SKILL.md 正文、名称与描述。\n" +
@@ -137,7 +161,7 @@ export function TopBar() {
               aria-checked={showSystemSkills}
               onClick={() => setShowSystemSkills(!showSystemSkills)}
               className={cn(
-                "flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs transition-colors",
+                "flex h-9 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs transition-colors",
                 showSystemSkills
                   ? "border-accent bg-accent-subtle font-medium text-accent"
                   : "border-border bg-surface text-fg-muted hover:border-border-strong hover:text-fg",
@@ -158,7 +182,7 @@ export function TopBar() {
             onChange={(e) => setSort(e.target.value as SortKey)}
             aria-label="排序方式"
             className={cn(
-              "h-8 shrink-0 rounded-lg border border-border bg-surface px-2.5 text-xs text-fg transition-colors",
+              "h-9 shrink-0 rounded-md border border-border bg-surface px-2.5 text-xs text-fg transition-colors",
               "outline-none hover:border-border-strong focus-visible:border-accent",
             )}
           >
@@ -170,10 +194,12 @@ export function TopBar() {
           </select>
         </>
       ) : (
-        <div className="mx-auto" />
+        <h1 className="mr-auto ml-1 text-xl font-bold tracking-tight">
+          {VIEW_TITLE[activeView]}
+        </h1>
       )}
 
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="flex shrink-0 items-center gap-1.5">
         {showSkillControls ? (
           <ToggleGroup.Root
             type="single"
@@ -181,7 +207,7 @@ export function TopBar() {
             onValueChange={(value) => {
               if (value) setViewMode(value as ViewMode);
             }}
-            className="flex items-center gap-0.5 rounded-lg border border-border bg-surface p-0.5"
+            className="flex items-center gap-0.5 rounded-md border border-border bg-surface p-0.5"
             aria-label="视图切换"
           >
             {(["grid", "list"] as const).map((mode) => {
@@ -192,9 +218,9 @@ export function TopBar() {
                     value={mode}
                     aria-label={VIEW_MODE_META[mode].label}
                     className={cn(
-                      "flex size-6.5 items-center justify-center rounded-md transition-colors",
+                      "flex size-7.5 items-center justify-center rounded-sm transition-colors",
                       "text-fg-subtle hover:text-fg",
-                      "data-[state=on]:bg-accent-subtle data-[state=on]:text-accent",
+                      viewMode === mode && "bg-accent-subtle text-accent",
                     )}
                   >
                     <Icon className="size-3.5" />

@@ -5,7 +5,6 @@ import {
   ArrowRight,
   CheckCircle2,
   FolderOpen,
-  HardDrive,
   Info,
   Loader2,
   PackagePlus,
@@ -13,8 +12,14 @@ import {
   XCircle,
 } from "lucide-react";
 
+import assistant from "@/assets/skill-assistant.svg";
 import { Button } from "@/components/ui/Button";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/Dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/Dialog";
 import { ImportDialog } from "@/components/transfer/ImportDialog";
 import { cn } from "@/lib/cn";
 import { formatBytes, formatVolumeKind } from "@/lib/format";
@@ -77,18 +82,19 @@ export function OnboardingWizard() {
           if (!next) setDismissed(true);
         }}
       >
-        <DialogContent className="max-w-xl" showClose={false}>
-          <header className="mb-4 space-y-3">
-            <div className="flex items-center gap-2">
-              <span className="flex size-7 items-center justify-center rounded-full bg-accent-subtle text-accent">
-                <HardDrive className="size-4" />
-              </span>
-              <DialogTitle>欢迎使用 BakaSkill</DialogTitle>
+        <DialogContent className="max-w-2xl" showClose={false}>
+          <header className="mb-5 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <DialogTitle className="text-2xl">
+                  欢迎使用 <span className="text-accent">BakaSkill</span>
+                </DialogTitle>
+                <DialogDescription className="mt-2">
+                  把 Skill 存在中央库，多个 Agent 就能共用同一份文件。
+                </DialogDescription>
+              </div>
+              <img src={assistant} alt="" className="w-36 shrink-0" />
             </div>
-            <p className="text-sm leading-relaxed text-fg-muted">
-              用三步把 Skill 集中到一处，再映射给各个 AI Agent。 以后同一个
-              Skill 只需要维护一份。
-            </p>
             <Stepper current={step} />
           </header>
 
@@ -137,32 +143,41 @@ const STEP_LABELS = ["选择中央库", "连接 Agent", "启用第一个 Skill"]
 
 function Stepper({ current }: { current: number }) {
   return (
-    <ol className="flex items-center gap-2">
+    <ol
+      aria-label="设置进度"
+      className="flex items-center rounded-lg bg-bg-subtle p-2.5"
+    >
       {STEP_LABELS.map((label, index) => {
         const done = index < current;
         const active = index === current;
         return (
-          <li key={label} className="flex min-w-0 items-center gap-2">
+          <li
+            key={label}
+            aria-current={active ? "step" : undefined}
+            className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1 last:flex-none"
+          >
             <span
               className={cn(
-                "flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-medium",
-                done && "bg-success text-white",
+                "flex size-7 shrink-0 items-center justify-center rounded-full font-mono text-sm font-semibold",
+                done && "bg-success-subtle text-success",
                 active && "bg-accent text-accent-fg",
-                !done && !active && "bg-bg-subtle text-fg-subtle",
+                !done &&
+                  !active &&
+                  "border border-border bg-surface text-fg-subtle",
               )}
             >
               {done ? <CheckCircle2 className="size-3.5" /> : index + 1}
             </span>
             <span
               className={cn(
-                "truncate text-xs",
-                active ? "font-medium text-fg" : "text-fg-subtle",
+                "truncate text-sm",
+                active ? "font-bold text-accent" : "text-fg-subtle",
               )}
             >
               {label}
             </span>
             {index < STEP_LABELS.length - 1 ? (
-              <ArrowRight className="size-3 shrink-0 text-fg-subtle" />
+              <ArrowRight className="mx-auto size-4 shrink-0 text-fg-subtle" />
             ) : null}
           </li>
         );
@@ -233,13 +248,16 @@ function LibraryStep({
   return (
     <div className="space-y-4">
       <p className="text-sm leading-relaxed text-fg-muted">
-        选一个存放 Skill 的文件夹。
+        选择一个文件夹作为中央库。
         <strong className="text-fg">可以放在任意盘符</strong>
-        ，不必挤占 C 盘——这是 BakaSkill 与同类工具最主要的区别。
+        ，建议选择空间充足的本地磁盘。
       </p>
 
       <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" onClick={() => void pickFolder()}>
+        <Button
+          variant={candidate ? "secondary" : "primary"}
+          onClick={() => void pickFolder()}
+        >
           <FolderOpen className="size-4" />
           {candidate ? "换一个文件夹…" : "选择文件夹…"}
         </Button>

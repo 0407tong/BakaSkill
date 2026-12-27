@@ -11,68 +11,64 @@
    ========================================================================== */
 
 :root {
-  /* 背景层次：bg（应用底） < bg-subtle（分区） < surface（卡片/面板） */
-  --sh-bg: oklch(98.4% 0.003 255);
-  --sh-bg-subtle: oklch(96.4% 0.004 255);
-  --sh-surface: oklch(100% 0 0);
-  --sh-surface-hover: oklch(96.6% 0.005 255);
+  color-scheme: light;
+  --sh-paper: #f8f8fd;
+  --sh-panel: #fff;
+  --sh-tint: #f4f3fb;
+  --sh-bg: var(--sh-paper);
+  --sh-bg-subtle: var(--sh-tint);
+  --sh-surface: var(--sh-panel);
+  --sh-surface-hover: #f7f5ff;
+  --sh-border: #e5e4f0;
+  --sh-border-strong: #c6c2dc;
 
-  /* 描边 */
-  --sh-border: oklch(90.4% 0.005 255);
-  --sh-border-strong: oklch(83.5% 0.007 255);
-
-  /* 文字层次 */
-  --sh-fg: oklch(22% 0.014 258);
-  --sh-fg-muted: oklch(51% 0.013 258);
-  --sh-fg-subtle: oklch(64% 0.011 258);
-
-  /* 主色 */
-  --sh-accent: oklch(54% 0.175 264);
-  --sh-accent-hover: oklch(48.5% 0.175 264);
-  --sh-accent-fg: oklch(99% 0 0);
-  --sh-accent-subtle: oklch(95.5% 0.028 264);
-
-  /* 语义色 */
-  --sh-success: oklch(56% 0.135 152);
-  --sh-success-subtle: oklch(95% 0.035 152);
-  --sh-warning: oklch(62% 0.145 72);
-  --sh-warning-subtle: oklch(96% 0.04 85);
-  --sh-danger: oklch(55% 0.19 25);
-  --sh-danger-subtle: oklch(95.5% 0.035 25);
-  --sh-info: oklch(56% 0.13 240);
-  --sh-info-subtle: oklch(95.5% 0.03 240);
-
-  --sh-ring: oklch(54% 0.175 264 / 0.45);
+  --sh-fg: #22213d;
+  --sh-fg-muted: #53536e;
+  --sh-fg-subtle: #696984;
+  --sh-accent: #6342d5;
+  --sh-accent-hover: #5030be;
+  --sh-accent-edge: #4528ac;
+  --sh-accent-fg: #fff;
+  --sh-accent-subtle: #f0ecff;
+  --sh-success: #08785f;
+  --sh-success-subtle: #dff8ef;
+  --sh-warning: #93580a;
+  --sh-warning-subtle: #fff1d1;
+  --sh-danger: #b33748;
+  --sh-danger-subtle: #ffe8eb;
+  --sh-info: #305eaf;
+  --sh-info-subtle: #e7f0ff;
+  --sh-ring: #8962ff;
+  --sh-shadow: #3527650c;
 }
 
 .dark {
-  --sh-bg: oklch(17.5% 0.008 260);
-  --sh-bg-subtle: oklch(21% 0.009 260);
-  --sh-surface: oklch(23% 0.009 260);
-  --sh-surface-hover: oklch(27.5% 0.011 260);
+  color-scheme: dark;
+  --sh-paper: #171629;
+  --sh-panel: #23223b;
+  --sh-tint: #2e2d49;
+  --sh-surface-hover: #33304e;
+  --sh-border: #3b3956;
+  --sh-border-strong: #615e80;
+  --sh-fg: #f9f8ff;
+  --sh-fg-muted: #cfcee5;
+  --sh-fg-subtle: #afaeca;
 
-  --sh-border: oklch(31% 0.01 260);
-  --sh-border-strong: oklch(39% 0.012 260);
-
-  --sh-fg: oklch(95.5% 0.004 260);
-  --sh-fg-muted: oklch(70% 0.012 260);
-  --sh-fg-subtle: oklch(56% 0.012 260);
-
-  --sh-accent: oklch(66% 0.16 264);
-  --sh-accent-hover: oklch(72% 0.155 264);
-  --sh-accent-fg: oklch(16% 0.02 264);
-  --sh-accent-subtle: oklch(30% 0.055 264);
-
-  --sh-success: oklch(72% 0.145 152);
-  --sh-success-subtle: oklch(29% 0.05 152);
-  --sh-warning: oklch(78% 0.14 78);
-  --sh-warning-subtle: oklch(31% 0.05 78);
-  --sh-danger: oklch(70% 0.17 25);
-  --sh-danger-subtle: oklch(31% 0.06 25);
-  --sh-info: oklch(72% 0.12 240);
-  --sh-info-subtle: oklch(30% 0.05 240);
-
-  --sh-ring: oklch(66% 0.16 264 / 0.5);
+  --sh-accent: #bdaaff;
+  --sh-accent-hover: #d4c8ff;
+  --sh-accent-edge: #8464e8;
+  --sh-accent-fg: #211640;
+  --sh-accent-subtle: #403463;
+  --sh-success: #7cedcb;
+  --sh-success-subtle: #173f3c;
+  --sh-warning: #ffd387;
+  --sh-warning-subtle: #4a3525;
+  --sh-danger: #ffa3ad;
+  --sh-danger-subtle: #502a3e;
+  --sh-info: #9dcaff;
+  --sh-info-subtle: #243959;
+  --sh-ring: #bca4ff;
+  --sh-shadow: #09061e2e;
 }
 
 /* ==========================================================================
@@ -96,28 +92,13 @@
 
 :root[data-bg-image="on"] {
   --sh-bg: transparent;
-  --sh-bg-subtle: oklch(
-    96.4% 0.004 255 / calc(var(--sh-panel-alpha, 0.78) - 0.1)
-  );
-  --sh-surface: oklch(100% 0 0 / var(--sh-panel-alpha, 0.78));
-  --sh-surface-hover: oklch(
-    96.6% 0.005 255 / calc(var(--sh-panel-alpha, 0.78) + 0.14)
-  );
-  --sh-border: oklch(90.4% 0.005 255 / 0.7);
+  --sh-surface: rgb(from var(--sh-panel) r g b / var(--sh-panel-alpha, 0.85));
+  --sh-bg-subtle: rgb(from var(--sh-tint) r g b / var(--sh-panel-alpha, 0.85));
 }
 
-:root[data-bg-image="on"].dark {
-  --sh-bg-subtle: oklch(
-    18% 0.009 260 / calc(var(--sh-panel-alpha, 0.78) - 0.04)
-  );
-  --sh-surface: oklch(
-    21.5% 0.01 260 / calc(var(--sh-panel-alpha, 0.78) + 0.04)
-  );
-  --sh-surface-hover: oklch(
-    26.5% 0.012 260 / calc(var(--sh-panel-alpha, 0.78) + 0.14)
-  );
-  --sh-border: oklch(100% 0 0 / 0.1);
-  --sh-border-strong: oklch(100% 0 0 / 0.18);
+/* 让图后方保留主题底色，避免深色背景的透明区被渲染成白色。 */
+html {
+  background-color: var(--sh-paper);
 }
 
 /* 背景图在夜间模式下同步降低亮度与饱和度，避免亮色插画刺眼、冲淡暗色界面对比度 */
@@ -154,26 +135,8 @@
   backdrop-filter: blur(16px) saturate(1.2);
 }
 
-/* --------------------------------------------------------------------------
-   图模式下"必须有自己的一层底"的元素
-   --------------------------------------------------------------------------
-   上面把 `--sh-bg` 设成了透明，这样一来，那些**原本靠应用底色提供对比、
-   自己不带背景**的横条（顶栏、扫描摘要栏、批量操作栏）就失去了底——
-   文字直接压在插画上。深色主题下白字压在浅色插画上，就是**完全看不见**。
-
-   所以凡是"直接压在应用底色上、又带着文字"的元素，都要显式加 `.sh-plate`
-   把底要回来。不给所有元素统一垫底，是因为那样会把插画糊掉，
-   而用户要的正是"看得见背景"。
-
-   只在图模式下生效；关掉背景时这些元素保持原样，一个像素都不变。
-   -------------------------------------------------------------------------- */
+/* 开启背景图时，给直接放在图片上的内容增加底色与磨砂效果。 */
 :root[data-bg-image="on"] .sh-plate {
-  background-color: var(--sh-surface);
-  backdrop-filter: blur(12px) saturate(1.15);
-}
-
-/* 批量操作栏自带一层强调色，图模式下保持清晰可读的融合材质 */
-:root[data-bg-image="on"] .sh-plate-accent {
   background-color: var(--sh-surface);
   backdrop-filter: blur(12px) saturate(1.15);
 }
@@ -191,15 +154,6 @@
   background-color: var(--sh-surface-hover);
 }
 :root[data-bg-image="on"] .sh-row-selected {
-  background-color: var(--sh-accent-subtle);
-}
-
-/* 网格卡片被选中时：同上。
-   组件里写的是 `bg-accent-subtle/40`——**半透明**，而且它替换掉卡片本来
-   不透明的 `bg-surface`。图模式下应用底色是透明的，于是插画直接透进卡片，
-   卡片里的字看不清（用户报的"点一下就看不清了"就是这个）。
-   这里把它换成**不透明**的强调色。列表行早有这条规则，卡片当初漏了。 */
-:root[data-bg-image="on"] .sh-card-selected {
   background-color: var(--sh-accent-subtle);
 }
 
@@ -234,21 +188,22 @@
   --color-ring: var(--sh-ring);
 
   /* 圆角 */
-  --radius-xs: 0.25rem;
-  --radius-sm: 0.375rem;
-  --radius-md: 0.5rem;
-  --radius-lg: 0.75rem;
-  --radius-xl: 1rem;
+  --radius-xs: 0.375rem;
+  --radius-sm: 0.5rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.875rem;
+  --radius-xl: 1.125rem;
 
   /* 阴影 */
-  --shadow-sm: 0 1px 2px oklch(0% 0 0 / 0.06);
+  --shadow-sm: 0 2px 8px var(--sh-shadow), 0 1px 2px var(--sh-shadow);
   --shadow-md: 0 4px 12px oklch(0% 0 0 / 0.08);
   --shadow-lg: 0 12px 32px oklch(0% 0 0 / 0.16);
 
   /* 字体：桌面应用优先系统字体，保证中文渲染质量 */
   --font-sans:
-    "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui,
-    -apple-system, "Helvetica Neue", Arial, sans-serif;
+    "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI",
+    "Microsoft YaHei", system-ui, -apple-system, "Helvetica Neue", Arial,
+    sans-serif;
   --font-mono:
     "Cascadia Mono", "Consolas", "JetBrains Mono", "Courier New", monospace;
 }
@@ -286,9 +241,18 @@
     user-select: none;
   }
 
+  button:enabled,
+  select:enabled,
+  [role="switch"]:enabled {
+    cursor: pointer;
+  }
+  ::selection {
+    background: #d6ceff;
+    color: #211b44;
+  }
   :focus-visible {
     outline: 2px solid var(--sh-ring);
-    outline-offset: 1px;
+    outline-offset: 2px;
   }
 
   /* 细滚动条，贴合桌面工具观感 */

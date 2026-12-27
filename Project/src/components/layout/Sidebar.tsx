@@ -1,7 +1,6 @@
 import {
   Boxes,
-  ChevronLeft,
-  ChevronRight,
+  HardDrive,
   Loader2,
   Network,
   Settings,
@@ -9,11 +8,10 @@ import {
   WifiOff,
 } from "lucide-react";
 
-import appIcon from "@/assets/app-icon.png";
+import assistant from "@/assets/skill-assistant.svg";
 import { cn } from "@/lib/cn";
-import { Button } from "@/components/ui/Button";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { usePing } from "@/lib/queries";
+import { useConfig, usePing, useSkillsScan } from "@/lib/queries";
 import { useViewStore, type AppView } from "@/store/viewStore";
 
 interface NavItem {
@@ -42,59 +40,22 @@ const NAV_ITEMS: NavItem[] = [
 
 export function Sidebar() {
   const collapsed = useViewStore((s) => s.sidebarCollapsed);
-  const toggleSidebar = useViewStore((s) => s.toggleSidebar);
   const activeView = useViewStore((s) => s.activeView);
   const setActiveView = useViewStore((s) => s.setActiveView);
 
   return (
     <aside
+      id="sidebar"
       className={cn(
-        // sh-frost：铺了背景图时给这一栏加磨砂（见 globals.css）。
-        // 不铺背景时这条规则不生效，等同于什么都不做。
-        "sh-frost flex shrink-0 flex-col border-r border-border bg-bg-subtle",
-        "transition-[width] duration-150 ease-out",
-        collapsed ? "w-14" : "w-56",
+        "sh-frost flex shrink-0 flex-col rounded-xl border border-border bg-surface shadow-sm",
+        "motion-safe:transition-[width] duration-150 ease-out",
+        collapsed ? "w-16" : "w-52",
       )}
     >
-      <div
-        className={cn(
-          "flex h-12 shrink-0 items-center border-b border-border",
-          collapsed ? "justify-center px-2" : "justify-between px-3",
-        )}
+      <nav
+        aria-label="主导航"
+        className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-2.5"
       >
-        {!collapsed ? (
-          <div className="flex min-w-0 items-center gap-2">
-            {/* 用应用图标的 128px 缩略图（不是 1.4 MB 的原图——
-                为一个 24px 的位置背一整张原图不划算）。
-                原图是圆角方形插画，这里再加上圆角与细细的描边收一收边。 */}
-            <img
-              src={appIcon}
-              alt=""
-              className="size-6 shrink-0 rounded-sm object-cover ring-1 ring-border"
-            />
-            <span className="truncate text-sm font-semibold text-fg">
-              BakaSkill
-            </span>
-          </div>
-        ) : null}
-        <Tooltip label={collapsed ? "展开侧边栏" : "折叠侧边栏"} side="right">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={toggleSidebar}
-            aria-label={collapsed ? "展开侧边栏" : "折叠侧边栏"}
-            aria-expanded={!collapsed}
-          >
-            {collapsed ? (
-              <ChevronRight className="size-4" />
-            ) : (
-              <ChevronLeft className="size-4" />
-            )}
-          </Button>
-        </Tooltip>
-      </div>
-
-      <nav className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = activeView === item.id;
@@ -103,16 +64,26 @@ export function Sidebar() {
               key={item.id}
               type="button"
               onClick={() => setActiveView(item.id)}
+              aria-label={item.label}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "relative flex h-9 w-full items-center gap-2.5 rounded-lg text-sm transition-all",
+                "flex h-11 w-full shrink-0 items-center gap-3 rounded-md text-sm transition-colors",
                 collapsed ? "justify-center px-0" : "px-2.5",
                 active
-                  ? "bg-accent-subtle font-medium text-accent shadow-xs ring-1 ring-accent/15"
+                  ? "bg-accent-subtle font-bold text-accent"
                   : "text-fg-muted hover:bg-surface-hover hover:text-fg",
               )}
             >
-              <Icon className="size-4 shrink-0" />
+              <span
+                className={cn(
+                  "grid size-7 shrink-0 place-items-center rounded-full",
+                  active
+                    ? "bg-accent text-accent-fg"
+                    : "border border-border bg-bg-subtle",
+                )}
+              >
+                <Icon className="size-4" />
+              </span>
               {!collapsed ? (
                 <span className="truncate">{item.label}</span>
               ) : null}
@@ -131,13 +102,62 @@ export function Sidebar() {
           );
         })}
 
-        {/* 这里不挂「Agent 来源」分组计数：**「我的 Skills」顶上那条横栏已经能选来源**，
-            侧边栏这份是重复的，且点击行为（顺带切到 skills 视图）与横栏不一致，
-            两处入口反而让人不确定哪个才算数。 */}
+        {!collapsed && <LibrarySummary />}
       </nav>
+      {!collapsed && (
+        <img src={assistant} alt="" className="mx-auto mb-3 w-[90%] shrink-0" />
+      )}
 
       <BackendStatus collapsed={collapsed} />
     </aside>
+  );
+}
+
+function LibrarySummary() {
+  const { data: config } = useConfig();
+  const path = config?.centralLibraryPath;
+  const scan = useSkillsScan(path ?? null);
+  if (!path || !scan.data) return null;
+
+  const agents = scan.data.agents.filter(
+    (a) => a.enabled && a.status !== "notInstalled",
+  );
+  const ready = agents.filter((a) => a.status === "detected").length;
+  return (
+    <section className="mx-2 mt-3 space-y-4 border-t border-border pt-5">
+      <div>
+        <h2 className="flex items-center gap-2 text-sm font-semibold">
+          <HardDrive className="size-4 text-accent" />
+          中央库
+        </h2>
+        <div
+          title={path}
+          className="mt-2 truncate rounded-sm bg-bg-subtle px-2 py-1.5 font-mono text-xs text-fg-muted"
+        >
+          {path}
+        </div>
+      </div>
+      {agents.length > 0 && (
+        <div>
+          <div className="flex items-center justify-between text-xs text-fg-muted">
+            <span>已就绪的 Agent</span>
+            <span className="font-mono">
+              <strong className="text-sm text-accent">{ready}</strong> /{" "}
+              {agents.length}
+            </span>
+          </div>
+          <div
+            className="mt-2 h-1.5 overflow-hidden rounded-full bg-bg-subtle"
+            aria-hidden="true"
+          >
+            <div
+              className="h-full rounded-full bg-accent"
+              style={{ width: `${(ready / agents.length) * 100}%` }}
+            />
+          </div>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -157,8 +177,10 @@ function BackendStatus({ collapsed }: { collapsed: boolean }) {
     text = "后端未响应";
     tone = "text-danger";
   } else if (data) {
-    icon = <span className="size-1.5 shrink-0 rounded-full bg-success" />;
-    text = `后端就绪 · v${data.appVersion}`;
+    icon = (
+      <span className="size-2 shrink-0 rounded-full bg-success ring-3 ring-success-subtle" />
+    );
+    text = `已连接 · v${data.appVersion}`;
     tone = "text-fg-subtle";
   }
 
@@ -173,8 +195,9 @@ function BackendStatus({ collapsed }: { collapsed: boolean }) {
     <button
       type="button"
       onClick={() => void refetch()}
+      aria-label={text}
       className={cn(
-        "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11px] transition-colors hover:bg-surface-hover",
+        "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-surface-hover",
         collapsed && "justify-center px-0",
         tone,
       )}
@@ -189,7 +212,7 @@ function BackendStatus({ collapsed }: { collapsed: boolean }) {
   );
 
   return (
-    <div className="shrink-0 border-t border-border p-2">
+    <div className="shrink-0 border-t border-border p-3">
       <Tooltip label={collapsed ? text : detail} side="right">
         {chip}
       </Tooltip>

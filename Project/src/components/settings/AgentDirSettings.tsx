@@ -132,22 +132,22 @@ export function AgentDirSettings() {
 
   return (
     <section
-      className="sh-plate rounded-xl border border-border bg-surface"
+      className="sh-plate rounded-xl border border-border bg-surface shadow-sm"
       aria-labelledby="agent-dir-heading"
     >
-      <header className="flex items-center gap-2 border-b border-border px-4 py-3">
-        <FolderPlus className="size-4 text-fg-subtle" />
-        <h2 id="agent-dir-heading" className="text-sm font-medium text-fg">
+      <header className="flex flex-wrap items-center gap-2.5 border-b border-border px-4 py-3.5">
+        <FolderPlus className="size-9 rounded-md bg-success-subtle p-2 text-success" />
+        <h2
+          id="agent-dir-heading"
+          className="text-base font-bold tracking-tight text-fg"
+        >
           Agent 技能目录
         </h2>
       </header>
 
       <div className="space-y-2 p-4">
         <p className="text-xs leading-relaxed text-fg-muted">
-          只有<strong>技能目录已存在</strong>的 Agent
-          才会出现在「启用」的目标里。 有些 Agent
-          的目录是按需创建的——没建之前它接不进来，这里可以建；
-          探不到位置的可以自己填。
+          创建或指定技能目录后，就能为对应的 Agent 启用 Skill。
         </p>
 
         <ul className="space-y-1.5">
