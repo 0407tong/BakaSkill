@@ -1,6 +1,6 @@
 [package]
 name = "bakaskill"
-version = "0.1.0"
+version = "0.2.0"
 description = "统一管理多个 AI 编程 Agent 的 Skill：可配置中央库 + junction 映射 + 一键启停"
 authors = ["BakaSkill"]
 edition = "2021"

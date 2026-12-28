@@ -17,14 +17,14 @@
   </p>
   <p>
     <img alt="Windows 10/11" src="https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6?logo=windows&logoColor=white" />
-    <img alt="version 0.1.0" src="https://img.shields.io/badge/version-0.1.0-blue" />
+    <img alt="version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-blue" />
     <img alt="license MIT" src="https://img.shields.io/badge/license-MIT-green" />
   </p>
 </div>
 
 <img src="Project/docs/skills-overview.png" alt="BakaSkill 主界面，展示 Agent 筛选、Skill 状态和中央库路径" />
 
-<p align="center"><sub>主分支界面预览 · 使用示例数据</sub></p>
+<p align="center"><sub>v0.2.0 界面预览 · 使用示例数据</sub></p>
 
 ---
 
@@ -139,6 +139,7 @@ Agent 目录里放的不是复制品，而是 **junction（NTFS 目录链接）*
 | --- | --- |
 | `BakaSkill_<版本>_x64-setup.exe` | **推荐**。NSIS 安装程序，双击即装 |
 | `BakaSkill_<版本>_x64_en-US.msi` | MSI 安装包。文件名里的 `en-US` 指**安装界面**语言，与应用界面无关 |
+| `BakaSkill_<版本>_x64-portable.zip` | 免安装版。解压整个目录，保留 `mingit` 文件夹，双击 `bakaskill.exe` |
 
 > **安装时 Windows 会拦一道**：「Windows 已保护你的电脑 —— 未知发布者」。
 > 本项目没有代码签名证书，这是未签名软件的正常表现，**不是安装包损坏**。

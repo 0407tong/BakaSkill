@@ -48,7 +48,7 @@ NSIS 与 WiX 工具链**不随 Tauri CLI 分发**，而是在首次打包时下�
 
 ### MSI 的文件名带 `en-US`
 
-`BakaSkill_0.1.0_x64_en-US.msi` 里的 `en-US` 是 **WiX 的默认语言**，不是笔误。
+`BakaSkill_0.2.0_x64_en-US.msi` 里的 `en-US` 是 **WiX 的默认语言**，不是笔误。
 它指的是**安装界面**的语言，与应用界面语言无关（应用自身是中文的）。
 若要改变安装界面语言，需要配置 `bundle.windows.wix.language` 并准备对应的本地化文件。
 
@@ -62,7 +62,7 @@ NSIS 与 WiX 工具链**不随 Tauri CLI 分发**，而是在首次打包时下�
 | `src-tauri/Cargo.toml` | `[package] version` |
 | `src-tauri/tauri.conf.json` | `version` |
 
-当前三处均为 `0.1.0`。
+当前三处均为 `0.2.0`。
 
 ### 便携版 Git 从哪来（打包的必备前提）
 
